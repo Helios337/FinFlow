@@ -7,32 +7,73 @@ on:
     branches: [master, main]
 
 jobs:
-  test:
+  python:
+    name: Pipeline, API and tests
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.11"]
-
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: financeops
+          POSTGRES_PASSWORD: financeops
+          POSTGRES_DB: financeops
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U financeops"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: "pip"
+          python-version: "3.11"
+          cache: pip
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip setuptools wheel
-          pip install -r requirements.txt
-          pip install ruff
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt ruff
 
-      - name: Generate synthetic data (tests depend on data/raw)
-        run: python python/data_generator.py
+      - name: Lint and format check
+        run: |
+          ruff check .
+          ruff format --check .
 
-      - name: Lint with Ruff
-        run: ruff check .
+      # Synthetic ledger + the committed City of Chicago sample (no network).
+      - name: Run the pipeline
+        run: python python/pipeline.py --public sample --seed-demo
 
-      - name: Run tests
-        run: python -m pytest tests/ -v --tb=short
+      - name: Tests (unit + API integration)
+        run: python -m pytest -v --tb=short
+
+  frontend:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: Container images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API/pipeline image
+        run: docker build -t finflow-api .
+      - name: Build dashboard image
+        run: docker build -t finflow-web frontend

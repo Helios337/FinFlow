@@ -1,0 +1,94 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Semantic design tokens. Components use roles (surface, ink, line...),
+   never raw hex, so dark mode is a token swap, not a second stylesheet. */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-2: #f3f4f6;
+  --color-line: #e4e7ec;
+  --color-line-strong: #d0d5dd;
+  --color-ink: #101828;
+  --color-ink-2: #475467;
+  --color-ink-3: #667085;
+  --color-accent: #2563eb;
+  --color-accent-ink: #1d4ed8;
+  --color-accent-soft: #eff4ff;
+
+  /* Data-viz categorical slots (validated reference order) */
+  --color-series-1: #257de0;
+  --color-series-2: #f47230;
+  --color-series-3: #00b894;
+
+  /* Status palette - reserved, always paired with an icon + label */
+  --color-critical: #dc3c3d;
+  --color-critical-soft: #fef3f2;
+  --color-critical-ink: #b42318;
+  --color-serious: #f18a59;
+  --color-serious-soft: #fff6ed;
+  --color-serious-ink: #b93815;
+  --color-good: #0aac23;
+  --color-good-soft: #ecfdf3;
+  --color-good-ink: #067647;
+  --color-warning-soft: #fffaeb;
+  --color-warning-ink: #b54708;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #0f1115;
+  --color-surface: #171a21;
+  --color-surface-2: #1f232c;
+  --color-line: #2a2f3a;
+  --color-line-strong: #3a404d;
+  --color-ink: #eef0f3;
+  --color-ink-2: #b3b9c5;
+  --color-ink-3: #8a91a0;
+  --color-accent: #5b8def;
+  --color-accent-ink: #8fb2f5;
+  --color-accent-soft: #1b2640;
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-series-3: #00a888;
+  --color-critical-soft: #3a1617;
+  --color-critical-ink: #f59a9a;
+  --color-serious-soft: #3a2416;
+  --color-serious-ink: #f5b48f;
+  --color-good-soft: #10291a;
+  --color-good-ink: #6ddc84;
+  --color-warning-soft: #33280f;
+  --color-warning-ink: #f5c86b;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-canvas text-ink font-sans antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Horizontal scrollers (tab strips) keep scrolling but hide the bar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

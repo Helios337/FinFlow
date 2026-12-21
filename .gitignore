@@ -19,3 +19,9 @@ excel/FinanceOps_Reconciliation.xlsx
 
 # OS
 .DS_Store
+
+# Real public data downloads (re-fetchable; offline sample lives in data/sample/)
+data/raw/public/
+
+# Local agent/editor session config (machine-specific ports)
+.claude/

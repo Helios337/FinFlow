@@ -11,8 +11,10 @@ import os
 import re
 
 import httpx
+from sqlalchemy import text
 
-from .. import db, services
+from .. import db
+from ..services import ledger
 
 SCHEMA_TEXT = """
 Tables (PostgreSQL):
@@ -30,8 +32,14 @@ Tables (PostgreSQL):
 - anomalies(transaction_id, source_table, anomaly_type, score, severity, reason, expected_value, observed_value, recommended_action)
 - controls_violations(rule_id, entity_type, entity_id, severity, description, detected_at)
 - warehouses, products, employees, expenses, fx_rates
-Reporting currency is INR. View v_vendor_invoices_inr adds total_inr (FX-converted).
-Return a single SQL SELECT statement only.
+- public_payments(payment_id, voucher_number, amount, check_date, department_name, contract_number, is_direct_voucher, vendor_name, vendor_key, currency)
+  REAL City of Chicago vendor payments in USD (2025-2026).
+- audit_findings(finding_key, rule_id, rule_name, severity, vendor_name, department_name, contract_number, exposure, payment_count, first_date, last_date, reason)
+  Spend-audit findings on public_payments (SA1 exact duplicate .. SA6 placeholder amount), USD.
+- exception_cases(id, source, category, title, severity, amount, currency, entity_name, status, assignee_id, created_at, due_at, resolved_at)
+  Workflow cases; status in open, in_review, pending_approval, resolved, dismissed.
+The ERP ledger tables are synthetic and in INR; view v_vendor_invoices_inr adds total_inr (FX-converted).
+Return a single PostgreSQL SELECT statement only, with no commentary.
 """
 
 FORBIDDEN = re.compile(
@@ -60,7 +68,22 @@ ALLOWED_TABLES = {
     "v_vendor_invoices_inr",
     "v_ap_aging",
     "v_reconciliation_summary",
+    "public_payments",
+    "audit_findings",
+    "exception_cases",
 }
+
+MAX_ROWS = 200
+
+
+def run_readonly(sql: str) -> list[dict]:
+    """Execute validated SQL as the SELECT-only role, with a timeout and a
+    row cap, inside a read-only transaction."""
+    with db.ro_engine.connect() as conn, conn.begin():
+        conn.execute(text("SET TRANSACTION READ ONLY"))
+        conn.execute(text("SET LOCAL statement_timeout = '5s'"))
+        result = conn.execute(text(f"SELECT * FROM ({sql}) AS q LIMIT {MAX_ROWS}"))
+        return [db.serialize(r) for r in result.mappings()]
 
 
 def validate_sql(sql: str) -> tuple[bool, str]:
@@ -90,12 +113,51 @@ def validate_sql(sql: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _ro(sql: str) -> list[dict]:
+    return db.fetch_all(sql, engine=db.ro_engine)
+
+
 def _stub_answer(question: str) -> dict:
     q = question.lower()
+    if "duplicate" in q and ("chicago" in q or "public" in q or "real" in q or "spend" in q):
+        rows = _ro(
+            "SELECT vendor_name, COUNT(*) AS findings, SUM(exposure) AS exposure_usd "
+            "FROM audit_findings WHERE rule_id IN ('SA1','SA2') "
+            "GROUP BY vendor_name ORDER BY exposure_usd DESC LIMIT 10"
+        )
+        return {
+            "sql": "<rule-based>",
+            "rows": rows,
+            "explanation": "Top 10 vendors by potential duplicate-payment exposure (USD) in "
+            "the City of Chicago payments.",
+        }
+    if "department" in q and ("spend" in q or "chicago" in q or "paid" in q):
+        rows = _ro(
+            "SELECT department_name, SUM(amount) AS spend_usd, COUNT(*) AS payments "
+            "FROM public_payments WHERE department_name IS NOT NULL "
+            "GROUP BY department_name ORDER BY spend_usd DESC LIMIT 10"
+        )
+        return {
+            "sql": "<rule-based>",
+            "rows": rows,
+            "explanation": "Top 10 City of Chicago departments by payment volume (USD).",
+        }
+    if "case" in q and ("open" in q or "overdue" in q or "status" in q or "queue" in q):
+        rows = _ro(
+            "SELECT status, severity, COUNT(*) AS cases, "
+            "COUNT(*) FILTER (WHERE due_at < now() AND status IN "
+            "('open','in_review','pending_approval')) AS overdue "
+            "FROM exception_cases GROUP BY status, severity ORDER BY status, severity"
+        )
+        return {
+            "sql": "<rule-based>",
+            "rows": rows,
+            "explanation": "Exception cases by status and severity, with overdue counts.",
+        }
     if ("vendor" in q) and ("payable" in q or "payment" in q or "outstanding" in q):
-        rows = db.fetch_all(
-            "SELECT vi.vendor_id, SUM(" + services.AP_OUTSTANDING_SQL + ") AS payable_inr "
-            "FROM " + services.AP_JOIN_SQL + " "
+        rows = _ro(
+            "SELECT vi.vendor_id, SUM(" + ledger.AP_OUTSTANDING_SQL + ") AS payable_inr "
+            "FROM " + ledger.AP_JOIN_SQL + " "
             "GROUP BY vi.vendor_id ORDER BY payable_inr DESC LIMIT 5"
         )
         return {
@@ -104,7 +166,7 @@ def _stub_answer(question: str) -> dict:
             "explanation": "Top 5 vendors by outstanding payable (INR), including residual balances on partially paid invoices.",
         }
     if "overdue" in q or "past due" in q:
-        rows = db.fetch_all(
+        rows = _ro(
             "SELECT COUNT(*) AS overdue_cnt, SUM(total_inr) AS overdue_inr FROM v_ap_aging WHERE aging_bucket='90+'"
         )
         return {
@@ -113,7 +175,7 @@ def _stub_answer(question: str) -> dict:
             "explanation": "Overdue invoices count and value (90+ days past due).",
         }
     if "reconcil" in q:
-        rows = db.fetch_all(
+        rows = _ro(
             "SELECT ROUND(100.0*SUM(CASE WHEN status='MATCHED' THEN 1 ELSE 0 END)/COUNT(*),2) AS match_rate FROM reconciliation_results"
         )
         return {
@@ -122,12 +184,12 @@ def _stub_answer(question: str) -> dict:
             "explanation": "Reconciliation match rate across all invoices.",
         }
     if "anomal" in q:
-        rows = db.fetch_all(
+        rows = _ro(
             "SELECT anomaly_type, COUNT(*) AS cnt FROM anomalies GROUP BY anomaly_type ORDER BY cnt DESC"
         )
         return {"sql": "<rule-based>", "rows": rows, "explanation": "Anomaly counts by type."}
     if "inventory" in q and ("value" in q or "warehouse" in q):
-        rows = db.fetch_all(
+        rows = _ro(
             "SELECT warehouse_id, SUM(inventory_value) AS value_inr FROM inventory GROUP BY warehouse_id ORDER BY value_inr DESC"
         )
         return {
@@ -135,7 +197,14 @@ def _stub_answer(question: str) -> dict:
             "rows": rows,
             "explanation": "Inventory value by warehouse (INR).",
         }
-    return {"sql": None, "rows": [], "explanation": "Stub could not interpret the question."}
+    return {
+        "sql": None,
+        "rows": [],
+        "explanation": "No AI model is configured, so only built-in questions are answered. "
+        "Try: 'top vendors by outstanding payables', 'duplicate payments in Chicago spend', "
+        "'spend by department', 'open cases by status', 'reconciliation match rate' or "
+        "'anomalies by type'. Set OPENAI_API_KEY to ask anything.",
+    }
 
 
 async def ask(question: str) -> dict:
@@ -181,7 +250,7 @@ async def ask(question: str) -> dict:
                     "explanation": None,
                     "error": f"Guardrail violated: {err}",
                 }
-            rows = services.execute_sql(sql)
+            rows = run_readonly(sql)
             cols = list(rows[0].keys()) if rows else []
             # explanation
             exp = await client.post(
@@ -202,6 +271,7 @@ async def ask(question: str) -> dict:
                     "temperature": 0,
                 },
             )
+            exp.raise_for_status()
             explanation = exp.json()["choices"][0]["message"]["content"]
             return {
                 "question": question,
@@ -210,6 +280,7 @@ async def ask(question: str) -> dict:
                 "rows": rows,
                 "explanation": explanation,
                 "error": None,
+                "mode": "llm",
             }
     except Exception as e:  # pragma: no cover
         res = _stub_answer(question)

@@ -1,5 +1,5 @@
 -- ============================================================================
--- FinanceOps360 :: Analytical VIEWS (run after data load)
+-- FinFlow :: Analytical VIEWS (run after data load)
 -- INR is the reporting currency. fx_rates converts non-INR amounts to INR.
 -- ============================================================================
 

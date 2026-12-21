@@ -1,3 +1,14 @@
+# Full stack:   docker compose up --build    -> dashboard on http://localhost:8080
+# Database only: docker compose up -d postgres (for running the pipeline/API locally)
+x-db-env: &db-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ${POSTGRES_USER:-financeops}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-financeops}
+  POSTGRES_DB: ${POSTGRES_DB:-financeops}
+  POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-financeops}
+  POSTGRES_RO_PASSWORD: ${POSTGRES_RO_PASSWORD:-financeops}
+
 services:
   postgres:
     image: postgres:16
@@ -15,6 +26,46 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # One-shot: builds the ledger, loads Chicago payments, opens cases.
+  # FINFLOW_PUBLIC=full fetches the complete dataset instead of the sample.
+  pipeline:
+    build: .
+    command: ["sh", "-c", "python python/pipeline.py --public ${FINFLOW_PUBLIC:-sample} --seed-demo"]
+    environment:
+      <<: *db-env
+      FINFLOW_PUBLIC_YEARS: ${FINFLOW_PUBLIC_YEARS:-2025,2026}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    environment:
+      <<: *db-env
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      pipeline:
+        condition: service_completed_successfully
+
+  web:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

@@ -5,8 +5,10 @@ import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+# Pipeline modules import each other as top-level names (``import config``);
+# the backend is a package imported as ``backend.*`` from the repo root.
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(1, str(ROOT))
 
 import config as C  # noqa: E402
 from anomaly_detection import detect  # noqa: E402

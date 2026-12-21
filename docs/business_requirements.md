@@ -1,4 +1,4 @@
-# Business Requirements - FinanceOps360
+# Business Requirements - FinFlow
 
 ## Business users
 - Finance Manager (daily oversight of payables/receivables)

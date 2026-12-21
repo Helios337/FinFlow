@@ -19,10 +19,7 @@ def analyze(frames):
     # quantity across all of them multi-counts the same stock (~4x here)
     # and inflates utilization / valuation.
     current = (
-        inv.sort_values("snapshot_date")
-        .groupby(["warehouse_id", "product_id"])
-        .tail(1)
-        .copy()
+        inv.sort_values("snapshot_date").groupby(["warehouse_id", "product_id"]).tail(1).copy()
     )
 
     # valuation (current stock)

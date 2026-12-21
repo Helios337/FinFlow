@@ -1,5 +1,5 @@
 -- ============================================================================
--- FinanceOps360 :: PostgreSQL schema
+-- FinFlow :: PostgreSQL schema
 -- Reporting currency: INR (base). All non-bank monetary amounts are positive.
 -- bank_transactions.amount uses a SIGNED convention (debit < 0, credit > 0).
 -- `injected_error` columns are GROUND-TRUTH tags for tests only; the

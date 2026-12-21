@@ -1,268 +1,250 @@
-# FinFlow - Financial Operations Analytics & Automation Platform
+# FinFlow - Finance Exception Management
 
 ![CI](https://github.com/Helios337/FinFlow/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.11-blue)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688)
+![React](https://img.shields.io/badge/React-19-61dafb)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-FinFlow is an end-to-end financial operations analytics and automation platform.
-It ingests a deterministic synthetic ledger for a medical-device company, reconciles invoices to payments to bank transactions, detects discrepancies and anomalies, evaluates eight financial controls, and exposes executive reporting through SQL, Excel, Power BI, a FastAPI REST API, and a guardrailed AI copilot.
+FinFlow finds problems in payment data and gives a finance team one place to resolve them.
+It audits **227,033 real City of Chicago vendor payments** for duplicate and suspicious payments, reconciles a synthetic ERP ledger invoice-to-payment-to-bank, and evaluates financial controls.
+Every finding becomes a case that analysts investigate and approvers sign off, with segregation of duties and an append-only audit trail.
 
-The reporting currency is INR, with all non-INR amounts converted using daily FX rates before aggregation.
+## What it does
 
-## Highlights
+- **Spend audit on real public data** - six explainable rules (SA1-SA6) over the City of Chicago Payments open dataset flag exact and near-duplicate payments, split purchases, vendor outliers, unmatched reversals and placeholder amounts.
+  On 2025-2026 data they surface $179.8M of potential duplicate recovery across 6,169 findings.
+- **Exception workflow** - findings from every source open cases (open, in review, pending approval, resolved or dismissed) with role checks, segregation of duties, SLA due dates, optimistic locking and an immutable timeline.
+- **ERP ledger analytics** - three-way reconciliation with a strict status priority, eight financial controls (C1-C8) and explainable anomaly detection on a deterministic, multi-currency synthetic ledger.
+- **Web dashboard** - React and TypeScript, light and dark themes, a chart-or-table toggle on every chart, and a case queue built for daily triage.
+- **AI copilot** - plain-English questions answered with validated, read-only SQL; it never invents numbers and cannot change data.
+- **Classic deliverables** - an Excel workbook, Power BI dashboard documentation and processed CSV reports.
 
-- **Deterministic synthetic ledger** - ~80K rows across 14 tables, seeded and reproducible, with a documented error-injection catalogue.
-- **Three-way reconciliation engine** - invoice -> payment -> bank with a strict, mutually exclusive status priority.
-- **Eight automated financial controls** (C1-C8) covering duplicates, authorization, PO/invoice matching, inventory identity, late payment, wrong counterparty, and duplicate bank entries.
-- **Explainable anomaly detection** - z-score, IQR, and vendor-baseline methods, with an optional Isolation Forest layer.
-- **Multi-currency reporting** - INR base currency with FX conversion applied consistently across SQL, Python, Excel, and Power BI.
-- **AI copilot** - natural-language to validated, read-only SQL, with no fabricated numbers.
-- **Four executive dashboards** - Executive Finance, Reconciliation, Supply Chain, and Accounts Payable.
-- **Fully tested** - reconciliation and control recall on injected errors, metric sanity checks, and AI SQL guardrails, all enforced in CI.
+## Quick start
+
+With Docker, the whole stack runs from one command:
+
+```bash
+docker compose up --build
+```
+
+Open the dashboard at http://localhost:8080 (API docs at http://localhost:8000/docs).
+The one-shot `pipeline` service builds the ledger, loads the committed Chicago sample (7,876 real payments, no network needed), opens cases and adds demo workflow activity.
+To audit the full dataset instead, start with `FINFLOW_PUBLIC=full docker compose up --build` (downloads about 227K rows from the City's API).
+
+Use the **Acting as** switcher in the sidebar to work as an analyst, an approver or an admin.
+This is a demo identity for role checks, not authentication.
+
+### Local development
+
+```bash
+cp .env.example .env
+docker compose up -d postgres              # PostgreSQL on host port 5433
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt ruff
+
+python python/pipeline.py --seed-demo      # or: --public full for the complete dataset
+uvicorn backend.main:app --reload          # API on http://localhost:8000
+npm --prefix frontend install
+npm --prefix frontend run dev              # dashboard on http://localhost:5173
+python excel/build_workbook.py             # optional: Excel workbook from the processed reports
+```
+
+`make help` lists shortcuts for these commands (`make pipeline`, `make api`, `make web`, `make check`).
+The pipeline is safe to re-run: ledger and findings are rebuilt while cases and their history are kept.
 
 ## Architecture
 
 ```
-Synthetic Data Generator (Python / Faker, seeded)
-        │  CSV  (data/raw/)
-        ▼
-PostgreSQL (docker postgres:16, host port 5433)
+City of Chicago Payments API          Synthetic ERP generator (seeded)
+        │ python/public_data.py                │ python/data_generator.py
+        ▼                                      ▼
+PostgreSQL 16 ── public_payments        ledger tables (14)
+        │        audit_findings  ◄── spend_audit.py
+        │        reconciliation_results, controls_violations, anomalies ◄── persist.py
+        │        exception_cases, case_events ◄── case_sync.py (one case per finding)
         │
-        ├── SQL analytics (sql/*.sql, views.sql)  ──► Power BI (Service)
+        ├── FastAPI /api  (role financeops_app: writes only the workflow tables)
+        │      └── AI copilot  (role financeops_ro: SELECT only)
         │
-        ├── Python pipeline
-        │     reconciliation.py     → reconciliation_results
-        │     validation.py         → controls_violations
-        │     anomaly_detection.py  → anomalies
-        │     inventory_analysis.py / finance_metrics.py
-        │     report_exporter.py    → data/processed/*.csv
-        │           │
-        │           ▼
-        │     Excel workbook (openpyxl) → FinanceOps_Reconciliation.xlsx
-        │
-        └── FastAPI (backend/main.py)
-              GET  /vendors /invoices /payments /transactions
-              GET  /inventory /reconciliation /anomalies /metrics /controls
-              POST /ai/ask  → AI Copilot
-
-AI Copilot pipeline:
-  question → LLM → SQL → validate (allowlist + SELECT-only) → Postgres (read-only role)
-          → verified rows → LLM explanation
+        └── React dashboard (nginx in Docker, Vite in development)
 ```
+
+`python/pipeline.py` runs the steps in order: generate ledger, migrate and load, reconcile and run controls, export reports, load Chicago payments, run the spend audit, sync cases, and optionally seed demo activity.
+Schema changes are versioned SQL migrations in `sql/migrations/`, applied by `python/migrate.py`.
+
+## Real data: City of Chicago payments
+
+The [City of Chicago Payments dataset](https://catalog.data.gov/dataset/payments) (Socrata id `s4vu-giwb`, published on [data.cityofchicago.org](https://data.cityofchicago.org)) lists every vendor payment the City makes, in USD.
+FinFlow fetches the years in `FINFLOW_PUBLIC_YEARS` (default 2025 and 2026) through the public API and caches them in `data/raw/public/`.
+Use of the data is subject to the City of Chicago data portal's terms of use.
+
+| Rule | Finds | Example reason |
+|---|---|---|
+| SA1 Exact duplicate | Same vendor, contract, amount and date on 2+ vouchers | "10 distinct vouchers paid $378,593.03 each to the same vendor on the same contract on 08 Jan 2026." |
+| SA2 Near duplicate | Same vendor, contract and amount within 10 days | Names the voucher when one voucher was paid twice |
+| SA3 Split payment | 3-10 sub-$10,000 direct vouchers to one vendor in one day totalling $10,000+ | |
+| SA4 Vendor outlier | A payment 10x+ the vendor's median and 4+ robust sigma above it (log scale) | |
+| SA5 Unmatched reversal | A negative payment with no matching original in the prior 180 days | |
+| SA6 Placeholder amount | Sentinel values such as $99,999,999 | Excluded from spend totals |
+
+Pension and annuity funds are excluded from SA1-SA4 because their statutory contributions are large and repeat by design.
+Thresholds are configuration (`config.SPEND_AUDIT`), and each rule is documented in [docs/spec_v2.md](docs/spec_v2.md).
+
+## Exception workflow
+
+```
+open --start--> in_review --propose--> pending_approval --approve--> resolved
+  \               |   ^                      |
+   \--dismiss-----+   +-------reject---------+
+                 resolved / dismissed --reopen--> in_review
+```
+
+- Analysts take cases, investigate the evidence (payments, invoices, bank lines), comment, and propose a resolution or dismiss a false positive with a reason code and a note.
+- Approvers or admins approve or send back the proposal; the person who proposed cannot approve it.
+- Due dates follow severity (3, 7 or 14 days) and overdue cases get their own queue.
+- Every action is an append-only event: the API's database role has no UPDATE or DELETE on `case_events`.
+- Re-running the pipeline opens cases for new findings and withdraws untouched cases whose finding disappeared.
+
+## ERP ledger analytics
+
+The synthetic ledger models a medical-device company: about 80K rows across 14 tables, multi-currency with INR as the reporting currency, and a documented catalogue of injected errors used as ground truth in tests.
+
+**Three-way reconciliation** matches invoice to payment (by `invoice_id`) to bank (by `payment.bank_reference`) and assigns each invoice exactly one status, in this priority:
+
+| Priority | Status | Meaning |
+|---|---|---|
+| 1 | `DUPLICATE` | Cloned invoice id (`-D`) or identical vendor and amount |
+| 2 | `CURRENCY_MISMATCH` | Payment currency differs from invoice currency |
+| 3 | `AMOUNT_MISMATCH` | Payment exceeds invoice total plus tolerance (overpayment) |
+| 4 | `MISSING_BANK_TRANSACTION` | Payment has no bank debit by reference |
+| 5 | `PARTIAL_PAYMENT` | Payment is short of invoice total minus tolerance |
+| 6 | `MATCHED` | Fully matched within tolerance |
+| - | `MISSING_PAYMENT` | Invoice has no payment record |
+
+The amount tolerance is `max(0.5% of invoice total, 0.01)`.
+
+**Financial controls** run on every pipeline run:
+
+| Rule | Control | Condition |
+|---|---|---|
+| C1 | Duplicate invoice | Same vendor and same amount |
+| C2 | Payment authorization | Amount above 5,000,000 INR and not approved |
+| C3 | Invoice vs PO | Invoice total exceeds the linked PO total |
+| C4 | Payment vs invoice | Payment amount exceeds the invoice total |
+| C5 | Inventory identity | Net movements do not explain the snapshot quantity |
+| C6 | Late payment | Paid more than 30 days after terms |
+| C7 | Wrong counterparty | Bank counterparty does not match the vendor name (fuzzy ratio below 0.6) |
+| C8 | Duplicate bank entry | Same reference, amount and transaction type |
+
+**Anomaly detection** is explainable: robust z-score (median and MAD) on bank transactions, IQR on invoice amounts, a vendor baseline, and an optional Isolation Forest layer.
+Details are in [docs/business_rules.md](docs/business_rules.md) and [docs/data_dictionary.md](docs/data_dictionary.md).
+
+## REST API
+
+Interactive docs are served at `/docs`.
+List endpoints are paginated (`page`, `page_size` up to 200) and return `{items, total, page, page_size}`.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/health` | Liveness and database check (503 when degraded) |
+| GET | `/api/overview` | KPIs across cases, spend and the ledger |
+| GET | `/api/cases` | Case queue: filter by status, source, severity, assignee, overdue; search |
+| GET | `/api/cases/stats` | Counts by status and source, SLA and throughput figures |
+| GET | `/api/cases/{id}` | Case with evidence, timeline and the actions allowed for the user |
+| POST | `/api/cases/{id}/transition` | `start`, `propose`, `approve`, `reject`, `dismiss`, `reopen` |
+| POST | `/api/cases/{id}/assign` | Take, release or assign a case |
+| POST | `/api/cases/{id}/comments` | Add a comment |
+| GET | `/api/users`, `/api/workflow` | Demo users; workflow states, actions and resolution codes |
+| GET | `/api/spend/summary`, `/api/spend/departments` | Chicago spend totals, trends, top departments and vendors |
+| GET | `/api/spend/payments`, `/api/spend/findings` | Payments and audit findings |
+| GET | `/api/spend/findings/{key}`, `/api/spend/vendors/{key}` | One finding with its payments; vendor profile |
+| GET | `/api/ledger/metrics` | Payables, receivables, match rate |
+| GET | `/api/ledger/reconciliation`, `/controls`, `/anomalies` | Ledger results, each with a `/summary` |
+| GET | `/api/ledger/vendors`, `/api/ledger/vendors/{id}` | Vendor list and vendor 360 |
+| POST | `/api/ai/ask` | Ask the AI copilot |
+
+Write endpoints need an `X-User-Id` header and return 403, 409 or 422 when a workflow rule is broken.
+
+## AI copilot
+
+The copilot translates a question into SQL, validates it, runs it as the read-only `financeops_ro` role inside a read-only transaction with a 5-second timeout and a 200-row cap, and explains only the rows it got back.
+Validation allows a single `SELECT` statement with a `FROM` clause over allowlisted tables, and blocks write and sleep keywords.
+Without `OPENAI_API_KEY` it answers common questions with built-in queries.
+See [docs/ai_guardrails.md](docs/ai_guardrails.md).
+
+## Configuration
+
+All settings live in `.env` (see [.env.example](.env.example)).
+
+| Variable | Default | Description |
+|---|---|---|
+| `POSTGRES_USER` / `PASSWORD` / `DB` | `financeops` | Admin role used by the pipeline |
+| `POSTGRES_HOST` / `PORT` | `localhost` / `5433` | Database address (container 5432 maps to host 5433) |
+| `POSTGRES_APP_PASSWORD` | `financeops` | Password of the API role `financeops_app` |
+| `POSTGRES_RO_PASSWORD` | `financeops` | Password of the copilot role `financeops_ro` |
+| `FINFLOW_PUBLIC_YEARS` | `2025,2026` | Chicago payment years to fetch |
+| `CORS_ORIGINS` | `http://localhost:5173` | Browser origins allowed to call the API |
+| `OPENAI_API_KEY` | empty | Leave empty for built-in answers |
+| `OPENAI_BASE_URL` / `OPENAI_MODEL` | OpenAI / `gpt-4o-mini` | Any OpenAI-compatible endpoint |
+| `FINFLOW_SEED` | `42` | Seed for the synthetic ledger |
+
+## Testing
+
+```bash
+make check      # ruff, format check, TypeScript, oxlint, pytest, vitest
+```
+
+- **Unit tests** cover reconciliation and control recall on injected errors, metric sanity, AI SQL guardrails, every workflow transition and permission rule, and each spend-audit rule on hand-built data.
+- **Real-data tests** assert that all six rules fire on the committed Chicago sample and that every finding is well formed.
+- **API integration tests** drive a full review cycle through the HTTP API against PostgreSQL and prove the database roles: the API cannot rewrite the audit trail and the copilot cannot write at all.
+  They skip when no database is reachable.
+- **Frontend tests** (vitest) cover number, date and label formatting.
+
+CI runs all of this against a PostgreSQL service and also builds both container images.
+
+## Results (2025-2026 data)
+
+| Metric | Value |
+|---|---|
+| Chicago payments audited | 227,033 payments to 26,435 vendors, $20.96B (Jan 2025 - Dec 2026) |
+| Spend-audit findings | 6,169 (373 high severity) |
+| Potential duplicate recovery (SA1 + SA2) | $179.8M |
+| Exception cases opened | 3,785 across spend audit, reconciliation, controls and anomalies |
+| Ledger reconciliation match rate | 76.2% of 7,067 invoices |
+| Ledger control violations / anomalies | 489 / 1,538 |
+
+Findings are leads for review, not confirmed overpayments.
+For example, most SA4 value comes from bond debt-service payments to trustee banks, which an analyst would dismiss as valid.
 
 ## Repository layout
 
 ```
 FinFlow/
-├── sql/              schema, views, reconciliation / finance / inventory
-│                     metrics, readonly_role, seed
-├── python/           data_generator, db_loader, persist, reconciliation,
-│                     validation, anomaly_detection, inventory_analysis,
-│                     finance_metrics, report_exporter, config, db
-├── backend/          FastAPI app: main, db, schemas, services, ai/copilot
-├── excel/            build_workbook.py → FinanceOps_Reconciliation.xlsx
-├── powerbi/          dashboard documentation + screenshots
-├── notebooks/        exploratory_analysis.ipynb
-├── tests/            test_reconciliation, test_validation, test_metrics
-├── docs/             business_requirements, data_dictionary, architecture,
-│                     business_rules, ai_guardrails
-├── data/             raw/ (generated), processed/ (reports), sample/
-├── .github/workflows ci.yml
-├── docker-compose.yml
-├── pyproject.toml    pytest + ruff configuration
-├── requirements.txt
-└── .env.example
+├── python/        pipeline: data_generator, public_data, spend_audit, reconciliation,
+│                  validation, anomaly_detection, persist, case_sync, migrate, pipeline
+├── backend/       FastAPI app: routers/, services/, workflow.py (state machine),
+│                  ai/copilot.py, seed_demo.py
+├── frontend/      React + TypeScript dashboard (Vite, Tailwind, TanStack Query, Recharts)
+├── sql/           schema, views, roles, migrations/
+├── tests/         pytest suites (unit, real-data sample, API integration)
+├── data/sample/   committed Chicago payments sample
+├── excel/         Excel workbook builder
+├── powerbi/       Power BI dashboard documentation
+├── docs/          spec, architecture, data dictionary, business rules, AI guardrails
+├── Dockerfile, frontend/Dockerfile, docker-compose.yml, Makefile
+└── .github/workflows/ci.yml
 ```
 
-## Technology stack
+## Limitations
 
-| Layer | Technology |
-|---|---|
-| Database | PostgreSQL 16 (Docker), SQLAlchemy 2, psycopg 3 |
-| Analytics | Python 3.11, pandas, NumPy, scikit-learn |
-| API | FastAPI, Pydantic v2, Uvicorn, httpx |
-| Reporting | openpyxl (Excel), Power BI (Service) |
-| Data generation | Faker, NumPy |
-| Testing / quality | pytest, ruff |
-
-## Data model
-
-The warehouse follows a star schema with six fact tables and seven dimensions.
-
-**Facts:** `FactVendorInvoices` (vendor_invoices + `v_vendor_invoices_inr`), `FactPayments` (payments), `FactBankTransactions` (bank_transactions), `FactInventory` (inventory), `FactExpenses` (expenses), `FactCustomerInvoices` (customer_invoices).
-
-**Dimensions:** `DimDate`, `DimVendor`, `DimCustomer`, `DimProduct`, `DimWarehouse`, `DimEmployee`, `DimCurrency` (fx_rates).
-
-Conventions used throughout the platform:
-
-- All monetary amounts are positive except `bank_transactions.amount`, which is signed (debit negative, credit positive).
-- `injected_error` columns are ground-truth tags for tests only and are never used by business logic.
-- Invoice totals satisfy `subtotal + tax = total`, and PO totals equal the sum of their items.
-
-See [docs/data_dictionary.md](docs/data_dictionary.md) for the full table-by-table reference.
-
-## Reconciliation methodology
-
-The engine performs a three-way match: invoice -> payment (by `invoice_id`) -> bank (by `payment.bank_reference`).
-Each invoice is assigned exactly one mutually exclusive status using the following strict priority:
-
-| Priority | Status | Meaning |
-|---|---|---|
-| 1 | `DUPLICATE` | Cloned invoice id (`-D`) or identical vendor + amount |
-| 2 | `CURRENCY_MISMATCH` | Payment currency differs from invoice currency |
-| 3 | `AMOUNT_MISMATCH` | Payment exceeds invoice total + tolerance (overpayment) |
-| 4 | `MISSING_BANK_TRANSACTION` | Payment has no bank debit by reference |
-| 5 | `PARTIAL_PAYMENT` | Payment is short of invoice total - tolerance |
-| 6 | `MATCHED` | Fully matched within tolerance |
-| - | `MISSING_PAYMENT` | Invoice has no payment record |
-
-The amount tolerance is `max(0.5% of invoice total, 0.01)`.
-The engine checks the bank match before the partial-payment check so the priority order above is honored.
-A soft review flag is raised when the bank counterparty does not fuzzy-match the vendor name (ratio < 0.6) without changing the status.
-
-## Financial controls
-
-Eight rules (C1-C8) are evaluated on every run and written to `controls_violations`.
-
-| Rule | Control | Condition |
-|---|---|---|
-| C1 | Duplicate invoice | Same vendor + same amount |
-| C2 | Payment authorization | Amount > 5,000,000 INR and `approval_status` is not Approved |
-| C3 | Invoice vs PO | Invoice total exceeds linked PO total |
-| C4 | Payment vs invoice | Payment amount exceeds invoice total |
-| C5 | Inventory identity | Net movements up to snapshot date do not equal snapshot quantity |
-| C6 | Late payment | Payment date is beyond terms + 30 days |
-| C7 | Wrong counterparty | Bank counterparty does not match vendor name (fuzzy ratio < 0.6) |
-| C8 | Duplicate bank | Same reference + amount + transaction type |
-
-## Anomaly detection
-
-Anomalies are explainable, each tagged with a type, score, severity, and reason:
-
-- **Robust z-score (median/MAD)** on bank transaction magnitudes, applied to all transaction types (not only debits) because bank amounts are heavily right-skewed; flagged above 4 robust sigma (HIGH above 5).
-- **IQR** on invoice amounts (outside 1.5x IQR).
-- **Vendor baseline** (invoice above vendor mean + 3 sigma).
-- **Isolation Forest** as an optional multivariate layer.
-
-## Deliverables
-
-### Excel workbook
-
-`excel/build_workbook.py` produces `FinanceOps_Reconciliation.xlsx` with eight sheets: Dashboard (KPIs), Bank_Reconciliation, Invoice_Register, Payment_Register, Vendor_Aging, Inventory, Controls, and Raw_Data, with conditional formatting on the reconciliation status.
-
-### Power BI
-
-`powerbi/` documents a star schema and four dashboards built in Power BI Desktop (Windows VM) and published to Power BI Service:
-
-1. **Executive Finance** - revenue, expense, payables, and receivables trends; vendor spend; payment aging; reconciliation status.
-2. **Reconciliation** - matched / unmatched / mismatched / duplicate counts, mismatch value, vendor-wise discrepancies, and a top-discrepancies table.
-3. **Supply Chain** - inventory by warehouse, country, and category; low-stock and overstock products; warehouse utilization; movement.
-4. **Accounts Payable** - outstanding payable, vendor aging (Current / 1-30 / 31-60 / 61-90 / 90+), overdue, vendor concentration, and payment delays.
-
-Key DAX measures include Total Payables, Total Receivables, Total Revenue, Total Expenses, Outstanding and Overdue Amount, Payment Rate, On-Time Payment %, Average Payment Delay, Inventory Value (INR), Mismatch Rate, and Inventory Turnover (proxy).
-
-### REST API
-
-The FastAPI service (default `http://localhost:8000`) exposes interactive docs at `/docs`.
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/health` | Liveness check |
-| GET | `/metrics` | Payables, receivables, outstanding counts, match rate, anomalies |
-| GET | `/reconciliation` | Reconciliation results (`?status=`) |
-| GET | `/anomalies` | Detected anomalies (`?severity=`) |
-| GET | `/controls` | Control violations |
-| GET | `/inventory` | Inventory snapshots |
-| GET | `/vendors` | Vendor master |
-| GET | `/invoices` | Vendor invoices (`?status=`) |
-| GET | `/payments` | Payments |
-| GET | `/transactions` | Bank transactions |
-| POST | `/ai/ask` | Natural-language question to the AI copilot |
-
-### AI copilot
-
-The copilot is an analysis assistant, never an autonomous agent.
-It answers business questions by translating them into validated, read-only SQL and then explaining the returned rows in plain English.
-The guardrails enforced in `backend/ai/copilot.py` are:
-
-1. **Read-only** - the backend and copilot connect as the `financeops_ro` role (created by `sql/readonly_role.sql` via `python/persist.py`), so writes are impossible.
-2. **SELECT-only** - generated SQL must start with `SELECT`.
-3. **Forbidden keywords** - `INSERT/UPDATE/DELETE/DROP/ALTER/TRUNCATE/CREATE/GRANT/MERGE/EXEC/EXECUTE/PG_SLEEP/SLEEP` are blocked.
-4. **Single statement only** - an embedded semicolon cannot smuggle a second statement past the allowlist.
-5. **FROM clause required** - statement-less calls such as `SELECT pg_sleep(10)` are rejected.
-6. **Table allowlist** - only known analytics tables and views may appear in FROM/JOIN, and both unquoted and double-quoted identifiers are matched so `FROM "secret"` cannot bypass it.
-7. **No fabricated numbers** - every figure comes from SQL or Python aggregation; the LLM only explains returned rows.
-8. **Human review for actions** - the copilot never initiates payments or changes; it only reports.
-9. **Graceful fallback** - with no API key configured, a rule-based stub answers common portfolio questions without an LLM.
-
-See [docs/ai_guardrails.md](docs/ai_guardrails.md) for the full specification.
-
-## Quick start
-
-### Prerequisites
-
-- Python 3.11+ and Docker (for PostgreSQL), or a local PostgreSQL 16 instance.
-- An OpenAI-compatible API key only if you want the real LLM; without one the copilot runs on a built-in rule-based stub.
-
-### Setup
-
-```bash
-cp .env.example .env            # set OPENAI_API_KEY if you want real LLM
-docker compose up -d            # PostgreSQL on host port 5433
-
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-python python/data_generator.py  # generate + inject errors -> data/raw
-python python/db_loader.py       # schema + load -> PostgreSQL
-python python/persist.py         # views + reconciliation/controls/anomalies -> DB
-python python/report_exporter.py # processed CSV reports -> data/processed
-python excel/build_workbook.py   # Excel workbook
-uvicorn backend.main:app --reload  # API at http://localhost:8000/docs
-```
-
-## Configuration
-
-All settings live in `.env` (see `.env.example`).
-
-| Variable | Default | Description |
-|---|---|---|
-| `POSTGRES_USER` / `PASSWORD` / `DB` | `financeops` | Owner credentials |
-| `POSTGRES_HOST` / `PORT` | `localhost` / `5433` | Database host and port (container 5432 maps to host 5433) |
-| `POSTGRES_RO_USER` / `PASSWORD` | `financeops_ro` | Read-only role used by the API and copilot |
-| `OPENAI_API_KEY` | empty | Leave empty to use the built-in rule-based stub |
-| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint |
-| `OPENAI_MODEL` | `gpt-4o-mini` | Model for the copilot (keep temperature at 0 for deterministic SQL) |
-| `FO360_SEED` | `42` | Seed for deterministic data generation |
-
-## Testing
-
-```bash
-python python/data_generator.py  # tests read data/raw/ (gitignored)
-pytest tests/ -v
-```
-
-The suite covers reconciliation and control recall on injected errors, metric sanity, and AI SQL guardrails.
-The CI workflow generates the data, lints with Ruff, and runs the tests automatically.
-
-## Results (sample run)
-
-| Metric | Value |
-|---|---|
-| Records generated | ~80K rows across 14 tables (seeded, deterministic) |
-| Reconciliation match rate | ~76% |
-| Controls triggered | C1 duplicates, C2 authorization, C4 payment > invoice, C5 inventory, C6 late, C7 wrong counterparty, C8 duplicate bank |
-| Anomalies detected | ~1.5K (robust-z unusual amounts, IQR, vendor-baseline) |
-
-## Limitations and roadmap
-
-- Inventory turnover is approximated because the model has no COGS.
-- The data model assumes a single invoice-to-single payment mapping (no split-payments bridge).
-- Power BI dashboards are authored in Desktop on a Windows VM and published to the Service.
-- Isolation Forest is included as an optional multivariate anomaly layer.
+- Identity is a demo user switcher; there is no authentication.
+- Spend-audit thresholds are heuristics tuned on 2025-2026 data, not legal limits.
+- The ledger is synthetic and assumes one payment per invoice; inventory turnover is approximated without COGS.
+- Power BI dashboards are authored in Power BI Desktop and are not part of the automated build.
 
 ## License
 
 Released under the [MIT License](LICENSE), Copyright (c) 2026 Helios337.
+The City of Chicago data remains subject to its publisher's terms.

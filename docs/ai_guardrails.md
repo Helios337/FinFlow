@@ -9,9 +9,10 @@ question → LLM → SQL → VALIDATE → Postgres (read-only) → verified rows
 ```
 
 ## Guardrails (enforced in `backend/ai/copilot.py`)
-1. **Read-only** - the API (including the copilot) connects as the
-   `financeops_ro` role (created by `sql/readonly_role.sql` via
-   `python/persist.py`); no writes possible.
+1. **Read-only** - the copilot connects as the `financeops_ro` role (created
+   by `sql/readonly_role.sql`, applied by `python/migrate.py`), separate from
+   the API's workflow role, and runs every query in a read-only transaction
+   with a 5-second statement timeout and a 200-row cap; no writes possible.
 2. **SELECT-only** - generated SQL must start with `SELECT`.
 3. **Forbidden keywords** - `INSERT/UPDATE/DELETE/DROP/ALTER/TRUNCATE/CREATE/
    GRANT/MERGE/EXEC/EXECUTE/PG_SLEEP/SLEEP` are blocked.

@@ -1,13 +1,14 @@
 -- ============================================================================
--- FinanceOps360 :: Read-only role for the API / AI copilot
+-- FinFlow :: Read-only role for the AI copilot
 --
--- The FastAPI backend (including the AI SQL copilot) connects as this role so
--- it can never modify data, even if a generated query slips past the SQL
--- guardrails. Writes are only possible via the admin role used by
--- python/db_loader.py and python/persist.py.
+-- The AI SQL copilot connects as this role so it can never modify data, even
+-- if a generated query slips past the SQL guardrails. Writes happen only
+-- through the pipeline's admin role and the API's workflow role
+-- (sql/app_role.sql).
 --
--- Applied by python/persist.py after schema + views are created (and after
--- any re-load, so grants always cover the current set of relations).
+-- Applied by python/migrate.py on every run (so grants always cover the
+-- current set of relations); migrate.py also sets the password from
+-- POSTGRES_RO_PASSWORD.
 -- ============================================================================
 
 DO $$
