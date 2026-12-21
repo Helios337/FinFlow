@@ -1,96 +1,100 @@
-"""Pydantic schemas."""
+"""Pydantic request/response models."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from typing import Any, Generic, Literal, TypeVar
+
+from pydantic import BaseModel, Field
+
+T = TypeVar("T")
+
+Severity = Literal["HIGH", "MEDIUM", "LOW"]
+CaseStatus = Literal["open", "in_review", "pending_approval", "resolved", "dismissed"]
+CaseSource = Literal["spend_audit", "reconciliation", "control", "anomaly"]
 
 
-class Vendor(BaseModel):
-    vendor_id: str
-    vendor_name: str
-    country: str | None = None
-    region: str | None = None
-    vendor_category: str | None = None
-    payment_terms_days: int | None = None
-    currency: str | None = None
-    status: str | None = None
+class Page(BaseModel, Generic[T]):
+    items: list[T]
+    total: int
+    page: int
+    page_size: int
 
 
-class Invoice(BaseModel):
-    invoice_id: str
-    vendor_id: str | None = None
-    po_id: str | None = None
-    invoice_date: str | None = None
-    due_date: str | None = None
-    currency: str | None = None
-    total_amount: float | None = None
-    status: str | None = None
+class User(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    role: Literal["analyst", "approver", "admin"]
+    open_cases: int | None = None
 
 
-class Payment(BaseModel):
-    payment_id: str
-    invoice_id: str | None = None
-    payment_date: str | None = None
+class Case(BaseModel):
+    id: int
+    case_number: str
+    finding_key: str
+    source: CaseSource
+    source_ref: str
+    category: str
+    title: str
+    description: str | None = None
+    severity: Severity
     amount: float | None = None
     currency: str | None = None
-    bank_reference: str | None = None
-    payment_method: str | None = None
-    approval_status: str | None = None
+    entity_name: str | None = None
+    status: CaseStatus
+    assignee_id: int | None = None
+    assignee_name: str | None = None
+    resolution_code: str | None = None
+    resolution_note: str | None = None
+    proposed_by: int | None = None
+    proposed_by_name: str | None = None
+    created_at: str
+    updated_at: str
+    due_at: str
+    resolved_at: str | None = None
+    version: int
+    overdue: bool
 
 
-class Transaction(BaseModel):
-    transaction_id: str
-    transaction_date: str | None = None
-    transaction_type: str | None = None
-    amount: float | None = None
-    currency: str | None = None
-    counterparty: str | None = None
+class CaseEvent(BaseModel):
+    id: int
+    event_type: Literal["created", "assigned", "transition", "comment"]
+    action: str | None = None
+    from_status: str | None = None
+    to_status: str | None = None
+    comment: str | None = None
+    payload: dict[str, Any] | None = None
+    created_at: str
+    actor_id: int | None = None
+    actor_name: str | None = None
+    actor_role: str | None = None
 
 
-class InventoryRow(BaseModel):
-    warehouse_id: str | None = None
-    product_id: str | None = None
-    quantity: int | None = None
-    unit_cost: float | None = None
-    inventory_value: float | None = None
-    snapshot_date: str | None = None
+class CaseDetail(Case):
+    events: list[CaseEvent]
+    context: dict[str, Any]
+    allowed_actions: list[str]
+    can_assign: bool
 
 
-class ReconciliationRow(BaseModel):
-    invoice_id: str | None = None
-    payment_id: str | None = None
-    bank_reference: str | None = None
-    status: str
-    confidence: float | None = None
-    amount_diff: float | None = None
-    currency_match: bool | None = None
+class TransitionRequest(BaseModel):
+    action: Literal["start", "propose", "approve", "reject", "dismiss", "reopen"]
+    note: str | None = Field(default=None, max_length=5000)
+    resolution_code: str | None = None
+    version: int | None = Field(default=None, description="Expected case version (optimistic lock)")
 
 
-class Anomaly(BaseModel):
-    transaction_id: str | None = None
-    source_table: str | None = None
-    anomaly_type: str | None = None
-    score: float | None = None
-    severity: str | None = None
-    reason: str | None = None
-    expected_value: float | None = None
-    observed_value: float | None = None
-    recommended_action: str | None = None
+class AssignRequest(BaseModel):
+    assignee_id: int | None
+    version: int | None = None
 
 
-class Metrics(BaseModel):
-    total_payables_inr: float | None = None
-    total_receivables_inr: float | None = None
-    outstanding_invoices: int | None = None
-    matched: int | None = None
-    mismatched: int | None = None
-    duplicates: int | None = None
-    anomalies: int | None = None
-    match_rate_pct: float | None = None
+class CommentRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
 
 
 class AIQuestion(BaseModel):
-    question: str
+    question: str = Field(min_length=3, max_length=500)
 
 
 class AIAnswer(BaseModel):
@@ -100,3 +104,4 @@ class AIAnswer(BaseModel):
     rows: list[dict] = []
     explanation: str | None = None
     error: str | None = None
+    mode: Literal["llm", "rule_based"] = "rule_based"

@@ -1,7 +1,8 @@
-"""Central configuration for FinanceOps360."""
+"""Central configuration for FinFlow."""
 
 import os
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
 
@@ -17,7 +18,7 @@ for _d in (RAW_DIR, PROCESSED_DIR, SAMPLE_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 # Determinism
-SEED = int(os.getenv("FO360_SEED", "42"))
+SEED = int(os.getenv("FINFLOW_SEED", os.getenv("FO360_SEED", "42")))  # FO360_SEED: legacy name
 
 # Reporting / base currency
 BASE_CURRENCY = "INR"
@@ -71,20 +72,68 @@ INVENTORY_MONTHS = ["2024-01-01", "2024-04-01", "2024-07-01", "2024-10-01", "202
 AMOUNT_TOLERANCE = 0.005  # 0.5%
 DATE_WINDOW_DAYS = 5
 
-DB_URL = (
-    f"postgresql+psycopg://{os.getenv('POSTGRES_USER', 'financeops')}"
-    f":{os.getenv('POSTGRES_PASSWORD', 'financeops')}"
-    f"@{os.getenv('POSTGRES_HOST', 'localhost')}"
-    f":{os.getenv('POSTGRES_PORT', '5433')}"
-    f"/{os.getenv('POSTGRES_DB', 'financeops')}"
+DB_HOST = os.getenv("POSTGRES_HOST", "localhost")
+DB_PORT = os.getenv("POSTGRES_PORT", "5433")
+DB_NAME = os.getenv("POSTGRES_DB", "financeops")
+
+# Three roles, three privilege levels. The non-admin roles are created by
+# sql/readonly_role.sql and sql/app_role.sql; python/migrate.py sets their
+# passwords from these variables.
+DB_ADMIN_ROLE = (
+    os.getenv("POSTGRES_USER", "financeops"),
+    os.getenv("POSTGRES_PASSWORD", "financeops"),
+)
+# API: SELECT everywhere, writes only on the workflow tables.
+DB_APP_ROLE = (
+    os.getenv("POSTGRES_APP_USER", "financeops_app"),
+    os.getenv("POSTGRES_APP_PASSWORD", "financeops"),
+)
+# AI copilot: SELECT only.
+DB_RO_ROLE = (
+    os.getenv("POSTGRES_RO_USER", "financeops_ro"),
+    os.getenv("POSTGRES_RO_PASSWORD", "financeops"),
 )
 
-# Read-only role for the FastAPI backend / AI copilot. See
-# sql/readonly_role.sql (created by python/persist.py).
-DB_RO_URL = (
-    f"postgresql+psycopg://{os.getenv('POSTGRES_RO_USER', 'financeops_ro')}"
-    f":{os.getenv('POSTGRES_RO_PASSWORD', 'financeops')}"
-    f"@{os.getenv('POSTGRES_HOST', 'localhost')}"
-    f":{os.getenv('POSTGRES_PORT', '5433')}"
-    f"/{os.getenv('POSTGRES_DB', 'financeops')}"
-)
+
+def _db_url(role: tuple[str, str]) -> str:
+    user, password = (quote_plus(part) for part in role)
+    return f"postgresql+psycopg://{user}:{password}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+
+
+DB_URL = _db_url(DB_ADMIN_ROLE)
+DB_APP_URL = _db_url(DB_APP_ROLE)
+DB_RO_URL = _db_url(DB_RO_ROLE)
+
+# ---------------------------------------------------------------------------
+# Real public data: City of Chicago "Payments" (Socrata dataset s4vu-giwb).
+# ---------------------------------------------------------------------------
+PUBLIC_DIR = RAW_DIR / "public"
+PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
+PUBLIC_SAMPLE_CSV = SAMPLE_DIR / "chicago_payments_sample.csv"
+CHICAGO_PAYMENTS_URL = "https://data.cityofchicago.org/resource/s4vu-giwb.json"
+PUBLIC_YEARS = [int(y) for y in os.getenv("FINFLOW_PUBLIC_YEARS", "2025,2026").split(",")]
+
+# Spend-audit heuristics (USD). These are review triggers chosen for this
+# dataset, not legal or policy limits.
+SPEND_AUDIT = {
+    "duplicate_min_amount": 1_000.0,  # SA1 / SA2 minimum payment amount
+    "near_duplicate_window_days": 10,  # SA2 (excludes bi-weekly cycles)
+    "split_threshold": 10_000.0,  # SA3 review threshold
+    "split_min_payments": 3,  # SA3
+    "split_max_payments": 10,  # SA3 (larger same-day sets are batch runs)
+    "outlier_min_payments": 10,  # SA4 vendor history size
+    "outlier_sigma": 4.0,  # SA4 robust sigmas above median, log scale
+    "outlier_min_ratio": 10.0,  # SA4 payment / vendor median
+    "outlier_min_amount": 50_000.0,  # SA4
+    "reversal_lookback_days": 180,  # SA5
+    "placeholder_amount": 99_999_999.0,  # SA6
+    # Statutory employer contributions to the City's pension and annuity
+    # funds are paid as several identical same-day vouchers (e.g. multiple
+    # $99,000,000 installments). They are scheduled transfers, not purchases,
+    # so they are excluded from the duplicate, split and outlier rules
+    # (SA1-SA4). Matched against the normalized vendor key.
+    "statutory_payee_pattern": r"\b(?:PENSION|ANNUITY|RETIREMENT|A AND B FUND)\b",
+}
+
+# Exception workflow: SLA in days by severity, used for due dates.
+CASE_SLA_DAYS = {"HIGH": 3, "MEDIUM": 7, "LOW": 14}

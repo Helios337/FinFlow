@@ -53,7 +53,7 @@ def build():
     # ---- Dashboard ----
     dash = wb.active
     dash.title = "Dashboard"
-    dash["A1"] = "FinanceOps360 - Reconciliation Dashboard"
+    dash["A1"] = "FinFlow - Reconciliation Dashboard"
     dash["A1"].font = Font(bold=True, size=14)
     raw = C.RAW_DIR
     proc = C.PROCESSED_DIR
@@ -78,11 +78,7 @@ def build():
     # product): the inventory table holds several snapshot dates
     # per key, so summing all of them multi-counts the stock.
     inv["snapshot_date"] = pd.to_datetime(inv["snapshot_date"])
-    latest_inv = (
-        inv.sort_values("snapshot_date")
-        .groupby(["warehouse_id", "product_id"])
-        .tail(1)
-    )
+    latest_inv = inv.sort_values("snapshot_date").groupby(["warehouse_id", "product_id"]).tail(1)
     inventory_value = float((latest_inv["quantity"] * latest_inv["unit_cost"]).sum())
 
     kpis = [

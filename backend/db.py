@@ -1,7 +1,19 @@
-"""FastAPI backend - database layer."""
+"""Database access for the API.
+
+Two engines, two privilege levels:
+  app_engine  financeops_app - SELECT everywhere, writes only to the workflow
+              tables (exception_cases, case_events). Used by the API.
+  ro_engine   financeops_ro  - SELECT only. Used by the AI copilot, so a
+              generated query can never modify data even if it slips past
+              the SQL guardrails.
+Pipeline writes go through the admin role in python/ (never the API).
+"""
+
+from __future__ import annotations
 
 import datetime as _dt
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
@@ -10,26 +22,41 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "python"))
 import config as C  # noqa: E402
 
-# The API (including the AI copilot) is read-only: it connects as a
-# role with SELECT-only privileges. Writes happen only via the CLI
-# (python/db_loader.py, python/persist.py) using the admin role.
-engine = create_engine(C.DB_RO_URL, pool_pre_ping=True, future=True)
+app_engine = create_engine(C.DB_APP_URL, pool_pre_ping=True, pool_size=10, future=True)
+ro_engine = create_engine(C.DB_RO_URL, pool_pre_ping=True, future=True)
 
 
-def _serialize(row):
-    """Convert date/datetime values to ISO strings for Pydantic str fields."""
-    return {
-        k: (v.isoformat() if isinstance(v, (_dt.date, _dt.datetime)) else v) for k, v in row.items()
-    }
+def _value(v):
+    if isinstance(v, (_dt.date, _dt.datetime)):
+        return v.isoformat()
+    if isinstance(v, Decimal):
+        return float(v)
+    return v
 
 
-def fetch_all(sql, params=None):
-    with engine.connect() as conn:
-        rows = conn.execute(text(sql), params or {}).mappings().all()
-        return [_serialize(dict(r)) for r in rows]
+def serialize(row) -> dict:
+    return {k: _value(v) for k, v in dict(row).items()}
 
 
-def fetch_one(sql, params=None):
-    with engine.connect() as conn:
+def fetch_all(sql: str, params: dict | None = None, engine=None) -> list[dict]:
+    with (engine or app_engine).connect() as conn:
+        return [serialize(r) for r in conn.execute(text(sql), params or {}).mappings()]
+
+
+def fetch_one(sql: str, params: dict | None = None, engine=None) -> dict | None:
+    with (engine or app_engine).connect() as conn:
         r = conn.execute(text(sql), params or {}).mappings().first()
-        return _serialize(dict(r)) if r else None
+        return serialize(r) if r else None
+
+
+def fetch_value(sql: str, params: dict | None = None, engine=None):
+    with (engine or app_engine).connect() as conn:
+        return _value(conn.execute(text(sql), params or {}).scalar())
+
+
+def ping() -> bool:
+    try:
+        fetch_value("SELECT 1")
+        return True
+    except Exception:
+        return False

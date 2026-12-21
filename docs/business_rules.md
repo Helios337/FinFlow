@@ -34,3 +34,7 @@ Tolerance: `max(0.5% of invoice total, 0.01)`.
 ## FX
 All non-INR amounts converted to INR using `fx_rates` (daily, INR base) before
 aggregation. View `v_vendor_invoices_inr` provides `total_inr`.
+
+## Spend audit on real payments (SA1-SA6)
+The City of Chicago payments are audited by six rules: exact duplicate, near duplicate, split payment, vendor outlier, unmatched reversal and placeholder amount.
+Their conditions, thresholds and exclusions are specified in [spec_v2.md](spec_v2.md).

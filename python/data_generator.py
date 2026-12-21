@@ -1,4 +1,4 @@
-"""FinanceOps360 synthetic data generator.
+"""FinFlow synthetic ERP data generator.
 
 Generates realistic medical-device company data with intentionally injected
 errors, then writes CSVs to data/raw/. Deterministic via config.SEED.
@@ -604,9 +604,7 @@ def inject_errors(invs, payments, bank, snapshots, vendors):
     for i in idx:
         inv_id = payments.iloc[i]["invoice_id"]
         inv = invs[invs["invoice_id"] == inv_id]
-        if len(inv) and (
-            f"{inv.iloc[0]['vendor_id']}|{inv.iloc[0]['total_amount']}" in dup_keys
-        ):
+        if len(inv) and (f"{inv.iloc[0]['vendor_id']}|{inv.iloc[0]['total_amount']}" in dup_keys):
             continue
         missing_refs.add(payments.iloc[i]["bank_reference"])
         payments.iat[i, payments.columns.get_loc("injected_error")] = "missing_bank"

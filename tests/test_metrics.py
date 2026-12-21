@@ -1,17 +1,11 @@
 """Metrics, anomaly and AI guardrail tests."""
 
-import sys
-from pathlib import Path
+from finance_metrics import compute
+from reconciliation import load_frames as rload
+from reconciliation import reconcile
+from validation import load_frames as vload
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "backend"))
-
-from finance_metrics import compute  # noqa: E402
-from reconciliation import load_frames as rload  # noqa: E402
-from reconciliation import reconcile  # noqa: E402
-from validation import load_frames as vload  # noqa: E402
-
-from backend.ai.copilot import validate_sql  # noqa: E402
+from backend.ai.copilot import validate_sql
 
 
 def test_metrics_sane(raw):

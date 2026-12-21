@@ -1,0 +1,204 @@
+"""API integration tests against a real PostgreSQL database.
+
+They need the schema loaded (``python python/migrate.py``) and are skipped
+when the database is unreachable, so the unit suite still runs anywhere.
+Each test that mutates data works on its own throwaway case, removed at the
+end with the admin role (the API role cannot delete: the audit trail is
+append-only at the grant level).
+"""
+
+import uuid
+
+import pytest
+from db import get_engine as admin_engine
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from backend import db
+
+pytestmark = pytest.mark.integration
+
+if not db.ping():
+    pytest.skip("PostgreSQL is not reachable", allow_module_level=True)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend.main import app  # noqa: E402
+
+ANALYST, OTHER_ANALYST, APPROVER = 1, 2, 4
+client = TestClient(app)
+
+
+def as_user(user_id: int) -> dict:
+    return {"X-User-Id": str(user_id)}
+
+
+@pytest.fixture
+def case_id():
+    """A fresh open case, deleted after the test."""
+    with admin_engine().begin() as conn:
+        cid = conn.execute(
+            text(
+                """
+                INSERT INTO exception_cases
+                    (finding_key, source, source_ref, category, title, description,
+                     severity, amount, currency, entity_name, due_at)
+                VALUES (:key, 'control', 'TEST', 'Integration test', 'Integration test case',
+                        'Created by tests/test_api_integration.py', 'LOW', 123.45, 'USD',
+                        'TEST VENDOR', now() + interval '14 days')
+                RETURNING id
+                """
+            ),
+            {"key": f"TEST-{uuid.uuid4().hex}"},
+        ).scalar_one()
+    yield cid
+    with admin_engine().begin() as conn:
+        conn.execute(text("DELETE FROM case_events WHERE case_id = :id"), {"id": cid})
+        conn.execute(text("DELETE FROM exception_cases WHERE id = :id"), {"id": cid})
+
+
+def act(cid, user, action, version=None, **body):
+    return client.post(
+        f"/api/cases/{cid}/transition",
+        json={"action": action, "version": version, **body},
+        headers=as_user(user),
+    )
+
+
+def test_health():
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "db": True}
+
+
+def test_full_review_cycle_is_audited(case_id):
+    r = client.get(f"/api/cases/{case_id}", headers=as_user(ANALYST))
+    assert r.status_code == 200
+    assert r.json()["allowed_actions"] == ["start", "dismiss"]
+
+    # Starting review on an unassigned case takes it.
+    case = act(case_id, ANALYST, "start", version=r.json()["version"]).json()
+    assert case["status"] == "in_review"
+    assert case["assignee_id"] == ANALYST
+
+    r = act(
+        case_id,
+        ANALYST,
+        "propose",
+        case["version"],
+        note="Refund received",
+        resolution_code="recovered",
+    )
+    assert r.status_code == 200, r.text
+    case = r.json()
+    assert case["status"] == "pending_approval"
+    assert "approve" not in case["allowed_actions"]
+
+    # Segregation of duties: the approver sees approve, the proposer does not.
+    as_approver = client.get(f"/api/cases/{case_id}", headers=as_user(APPROVER)).json()
+    assert as_approver["allowed_actions"] == ["approve", "reject"]
+    case = act(case_id, APPROVER, "approve", case["version"]).json()
+    assert case["status"] == "resolved"
+    assert case["resolution_code"] == "recovered"
+    assert case["resolved_at"] is not None
+
+    actions = [(e["event_type"], e["action"]) for e in case["events"]]
+    assert actions == [
+        ("transition", "start"),
+        ("assigned", None),
+        ("transition", "propose"),
+        ("transition", "approve"),
+    ]
+    assert [e["actor_id"] for e in case["events"]] == [ANALYST, ANALYST, ANALYST, APPROVER]
+
+
+def test_identity_is_required(case_id):
+    assert act(case_id, None, "start").status_code in (401, 422)
+    r = client.post(f"/api/cases/{case_id}/transition", json={"action": "start"})
+    assert r.status_code == 401
+
+
+def test_stale_version_conflicts(case_id):
+    version = client.get(f"/api/cases/{case_id}").json()["version"]
+    assert act(case_id, ANALYST, "start", version).status_code == 200
+    r = act(
+        case_id, OTHER_ANALYST, "dismiss", version, note="dup", resolution_code="duplicate_case"
+    )
+    assert r.status_code == 409
+
+
+def test_role_and_ownership_rules(case_id):
+    assert act(case_id, ANALYST, "approve").status_code == 409  # wrong state first
+    assert act(case_id, ANALYST, "start").status_code == 200  # assigns it to ANALYST
+    r = client.post(
+        f"/api/cases/{case_id}/assign",
+        json={"assignee_id": OTHER_ANALYST},
+        headers=as_user(OTHER_ANALYST),
+    )
+    assert r.status_code == 403  # analysts cannot take someone else's case
+    r = act(case_id, OTHER_ANALYST, "propose", note="x", resolution_code="recovered")
+    assert r.status_code == 403
+    r = act(case_id, ANALYST, "propose", note="x", resolution_code="recovered")
+    assert r.status_code == 200
+    assert act(case_id, ANALYST, "approve").status_code == 403
+    assert act(case_id, APPROVER, "reject").status_code == 422  # note required
+
+
+def test_comment_is_recorded(case_id):
+    r = client.post(
+        f"/api/cases/{case_id}/comments",
+        json={"body": "Called the vendor"},
+        headers=as_user(ANALYST),
+    )
+    assert r.status_code == 200
+    assert r.json()["events"][-1]["comment"] == "Called the vendor"
+
+
+def test_case_list_filters_and_pagination():
+    r = client.get("/api/cases", params={"status": "open", "page_size": 5})
+    body = r.json()
+    assert r.status_code == 200
+    assert len(body["items"]) <= 5
+    assert all(c["status"] == "open" for c in body["items"])
+    assert body["page_size"] == 5
+    assert client.get("/api/cases", params={"page_size": 1000}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/overview",
+        "/api/cases/stats",
+        "/api/spend/summary",
+        "/api/spend/findings?rule_id=SA1&page_size=5",
+        "/api/spend/payments?page_size=5",
+        "/api/ledger/metrics",
+        "/api/ledger/reconciliation?page_size=5",
+        "/api/ledger/controls/summary",
+        "/api/ledger/anomalies/summary",
+        "/api/ledger/vendors?page_size=5",
+    ],
+)
+def test_read_endpoints(path):
+    assert client.get(path).status_code == 200
+
+
+def test_api_role_cannot_rewrite_the_audit_trail(case_id):
+    act(case_id, ANALYST, "start")
+    with pytest.raises(DBAPIError, match="permission denied"), db.app_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE case_events SET comment = 'tampered' WHERE case_id = :id"), {"id": case_id}
+        )
+    with pytest.raises(DBAPIError, match="permission denied"), db.app_engine.begin() as conn:
+        conn.execute(text("DELETE FROM exception_cases WHERE id = :id"), {"id": case_id})
+
+
+def test_copilot_role_is_read_only():
+    with pytest.raises(DBAPIError, match="permission denied"), db.ro_engine.begin() as conn:
+        conn.execute(text("UPDATE exception_cases SET title = 'x' WHERE false"))
+
+
+def test_copilot_answers_a_builtin_question():
+    r = client.post("/api/ai/ask", json={"question": "How many open cases are there by status?"})
+    assert r.status_code == 200
+    assert r.json()["rows"]

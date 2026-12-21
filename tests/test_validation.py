@@ -53,9 +53,9 @@ def test_timing_diff_detected(raw, controls):
 
 def test_unauthorized_payment_detected(raw, controls):
     inj_ids = set(
-        raw["payments"][
-            raw["payments"]["injected_error"] == "unauthorized_payment"
-        ]["payment_id"].astype(str)
+        raw["payments"][raw["payments"]["injected_error"] == "unauthorized_payment"][
+            "payment_id"
+        ].astype(str)
     )
     c2 = set(controls[controls["rule_id"] == "C2"]["entity_id"].astype(str))
     assert inj_ids, "no injected unauthorized payments"

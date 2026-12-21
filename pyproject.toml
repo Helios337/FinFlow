@@ -1,5 +1,9 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "integration: needs a migrated PostgreSQL database (skipped when unreachable)",
+]
+filterwarnings = ["error::DeprecationWarning:backend.*", "error::DeprecationWarning:python.*"]
 
 [tool.ruff]
 line-length = 100

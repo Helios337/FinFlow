@@ -1,5 +1,5 @@
 -- ============================================================================
--- FinanceOps360 :: Finance metric queries (PostgreSQL)
+-- FinFlow :: Finance metric queries (PostgreSQL)
 -- Run these in psql / Power BI / notebooks. 40+ queries across the project.
 -- ============================================================================
 

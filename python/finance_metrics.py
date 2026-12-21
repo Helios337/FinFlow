@@ -57,8 +57,7 @@ def compute(frames, recon=None, as_of=None):
                 return 0.0
             if st == "PARTIAL_PAYMENT":
                 return max(
-                    float(row["total_amount"])
-                    - float(paid_map.get(row["invoice_id"], 0.0)),
+                    float(row["total_amount"]) - float(paid_map.get(row["invoice_id"], 0.0)),
                     0.0,
                 )
             return float(row["total_amount"])

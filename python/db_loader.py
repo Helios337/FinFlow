@@ -5,8 +5,9 @@ Run order:
 """
 
 import config as C
+import migrate
 import pandas as pd
-from db import execute_sql_file, get_engine
+from db import get_engine
 
 TABLE_ORDER = [
     "fx_rates",
@@ -28,8 +29,8 @@ TABLE_ORDER = [
 
 
 def main():
-    print("Creating schema ...")
-    execute_sql_file(C.BASE_DIR / "sql" / "schema.sql")
+    print("Applying schema + migrations ...")
+    migrate.run()
 
     engine = get_engine()
     # idempotent reload: clear existing rows (FK-safe)

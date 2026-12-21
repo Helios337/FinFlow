@@ -7,10 +7,10 @@ Run order:
 
 from __future__ import annotations
 
-import config as C
+import migrate
 import pandas as pd
 from anomaly_detection import detect
-from db import execute_sql_file, get_engine
+from db import get_engine
 from reconciliation import load_frames as rload
 from reconciliation import reconcile
 from sqlalchemy import text
@@ -24,11 +24,8 @@ def _write(df, table, engine):
 
 
 def main():
-    # ensure schema present
-    execute_sql_file(C.BASE_DIR / "sql" / "schema.sql")
-    execute_sql_file(C.BASE_DIR / "sql" / "views.sql")
-    # create / re-grant the read-only role used by the API + AI copilot
-    execute_sql_file(C.BASE_DIR / "sql" / "readonly_role.sql")
+    # schema, views, migrations and role grants
+    migrate.run()
     engine = get_engine()
 
     # truncate result tables for idempotent reload
