@@ -56,19 +56,16 @@ The pipeline is safe to re-run: ledger and findings are rebuilt while cases and 
 
 ## Architecture
 
-```
-City of Chicago Payments API          Synthetic ERP generator (seeded)
-        │ python/public_data.py                │ python/data_generator.py
-        ▼                                      ▼
-PostgreSQL 16 ── public_payments        ledger tables (14)
-        │        audit_findings  ◄── spend_audit.py
-        │        reconciliation_results, controls_violations, anomalies ◄── persist.py
-        │        exception_cases, case_events ◄── case_sync.py (one case per finding)
-        │
-        ├── FastAPI /api  (role financeops_app: writes only the workflow tables)
-        │      └── AI copilot  (role financeops_ro: SELECT only)
-        │
-        └── React dashboard (nginx in Docker, Vite in development)
+```mermaid
+flowchart TD
+    city["City of Chicago Payments API<br/>public_data.py"] --> db[("PostgreSQL 16<br/>payments, 14 ledger tables, findings, cases")]
+    erp["Synthetic ERP ledger<br/>data_generator.py, seeded"] --> db
+    db --> audit["Spend audit, reconciliation,<br/>controls, anomalies"]
+    audit --> cases["case_sync.py<br/>one case per finding"]
+    cases --> db
+    db --> api["FastAPI<br/>writes only the workflow tables"]
+    api --> copilot["AI copilot<br/>SELECT only"]
+    api --> web["React dashboard"]
 ```
 
 `python/pipeline.py` runs the steps in order: generate ledger, migrate and load, reconcile and run controls, export reports, load Chicago payments, run the spend audit, sync cases, and optionally seed demo activity.
