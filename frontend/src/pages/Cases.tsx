@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { AlarmClock } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { useState } from 'react'
+import { useLocation } from 'react-router'
+import { CaseBulkBar } from '../components/CaseBulkBar'
 import { SearchInput } from '../components/filters'
 import {
   Card,
@@ -8,6 +10,7 @@ import {
   ErrorState,
   PageHeader,
   Pagination,
+  RowLink,
   Select,
   SeverityBadge,
   SourceBadge,
@@ -26,7 +29,7 @@ type View = 'queue' | 'mine' | 'unassigned' | 'approval' | 'overdue' | 'closed' 
 const VIEWS: Record<View, { label: string; status?: CaseStatus[]; assignee?: string; overdue?: boolean }> = {
   queue: { label: 'Open', status: ['open', 'in_review', 'pending_approval'] },
   mine: { label: 'My queue', status: ['open', 'in_review', 'pending_approval'], assignee: 'me' },
-  unassigned: { label: 'Unassigned', status: ['open', 'in_review'], assignee: 'unassigned' },
+  unassigned: { label: 'Unassigned', status: ['open', 'in_review', 'pending_approval'], assignee: 'unassigned' },
   approval: { label: 'Awaiting approval', status: ['pending_approval'] },
   overdue: { label: 'Overdue', overdue: true },
   closed: { label: 'Closed', status: ['resolved', 'dismissed'] },
@@ -34,12 +37,13 @@ const VIEWS: Record<View, { label: string; status?: CaseStatus[]; assignee?: str
 }
 
 export function CasesPage() {
-  const navigate = useNavigate()
+  const { search: filters } = useLocation()
   const { user } = useSession()
   const [f, setF] = useUrlState({ view: 'queue', source: '', severity: '', q: '', sort: '', page: '1' })
   const [search, setSearch] = useDebouncedSearch(f.q, (q) => setF({ q }))
 
-  const view = VIEWS[(f.view as View) in VIEWS ? (f.view as View) : 'queue']
+  const viewKey = f.view in VIEWS ? (f.view as View) : 'queue'
+  const view = VIEWS[viewKey]
   const page = Number(f.page) || 1
   const { data, error, isFetching } = useQuery({
     queryKey: ['cases', 'list', f, user?.id],
@@ -71,13 +75,25 @@ export function CasesPage() {
     closed: (stats.by_status.resolved ?? 0) + (stats.by_status.dismissed ?? 0),
   }
 
+  // A selection belongs to the list it was made in: changing the filters, the
+  // page or the acting user drops it, so nobody acts on rows they cannot see.
+  const scope = JSON.stringify([f, user?.id])
+  const [selection, setSelection] = useState({ scope, ids: new Set<string | number>() })
+  const selected = selection.scope === scope ? selection.ids : new Set<string | number>()
+  const select = (ids: Iterable<string | number>) => setSelection({ scope, ids: new Set(ids) })
+
+  // The case page uses the filters to lead back to this list.
+  const target = (c: Case) => ({ to: `/cases/${c.id}`, state: { filters } })
+
   const columns: Column<Case>[] = [
     {
       key: 'title',
       header: 'Case',
+      // Takes the width the other columns leave, and shortens long titles.
+      className: 'w-full min-w-60 max-w-0',
       cell: (c) => (
-        <div className="min-w-0 max-w-md">
-          <div className="truncate font-medium text-ink" title={c.title}>{c.title}</div>
+        <div>
+          <RowLink {...target(c)} className="block truncate font-medium text-ink" title={c.title}>{c.title}</RowLink>
           <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-3">
             <span className="tabular">{c.case_number}</span>
             <span aria-hidden>·</span>
@@ -120,7 +136,7 @@ export function CasesPage() {
       <Card bodyClassName="p-0">
         <div className="px-4 pt-2">
           <Tabs
-            value={f.view as View}
+            value={viewKey}
             onChange={(v) => setF({ view: v })}
             tabs={(Object.keys(VIEWS) as View[]).map((v) => ({ value: v, label: VIEWS[v].label, count: counts?.[v] }))}
           />
@@ -160,14 +176,17 @@ export function CasesPage() {
               rows={data?.items}
               rowKey={(c) => c.id}
               loading={!data}
-              onRowClick={(c) => navigate(`/cases/${c.id}`)}
+              rowTarget={target}
+              selection={{ keys: selected, onChange: select, label: (c) => `${c.case_number} ${c.title}` }}
               sort={f.sort}
               onSort={(s) => setF({ sort: s })}
             />
-            {data && <Pagination page={page} pageSize={data.page_size} total={data.total} onPage={(p) => setF({ page: String(p) })} />}
+            {data && <Pagination page={page} data={data} onPage={(p) => setF({ page: String(p) })} />}
           </>
         )}
       </Card>
+      {/* The key drops the last message when someone else takes over. */}
+      <CaseBulkBar key={user?.id} cases={data?.items.filter((c) => selected.has(c.id)) ?? []} onFinish={select} />
     </>
   )
 }

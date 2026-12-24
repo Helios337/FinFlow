@@ -10,7 +10,8 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import type { CaseSource, CaseStatus, Severity } from '../lib/types'
+import { Link, useNavigate, type LinkProps } from 'react-router'
+import type { CaseSource, CaseStatus, Page, Severity } from '../lib/types'
 import { cn } from '../lib/cn'
 import { SOURCE_LABEL, STATUS_LABEL } from '../lib/format'
 
@@ -221,19 +222,22 @@ export function Select({
   options,
   label,
   className,
+  disabled,
 }: {
   value: string
   onChange: (v: string) => void
   options: { value: string; label: string }[]
   label: string
   className?: string
+  disabled?: boolean
 }) {
   return (
     <select
       aria-label={label}
       value={value}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
-      className={cn(fieldClass, 'pr-8', className)}
+      className={cn(fieldClass, 'pr-8 disabled:cursor-not-allowed disabled:opacity-50', className)}
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -302,11 +306,37 @@ export interface Column<T> {
   wrap?: boolean
 }
 
+/** Where a row leads. The row passes it to the mouse, and a RowLink in one of
+ *  its cells to the keyboard, screen readers and "open in new tab". */
+type RowTarget = Pick<LinkProps, 'to' | 'state'>
+
+export function RowLink({ className, ...props }: LinkProps) {
+  return <Link {...props} className={cn('hover:underline', className)} />
+}
+
+function RowCheckbox({ label, checked, partly = false, onChange }: { label: string; checked: boolean; partly?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    // The label fills its cell, so a near miss still ticks the box.
+    <label className="absolute inset-0 flex cursor-pointer items-center justify-center">
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        ref={(el) => { if (el) el.indeterminate = partly }}
+        onChange={(e) => onChange(e.target.checked)}
+        className="size-4 cursor-pointer accent-accent"
+      />
+    </label>
+  )
+}
+
 export function DataTable<T>({
   columns,
   rows,
   rowKey,
+  rowTarget,
   onRowClick,
+  selection,
   loading,
   sort,
   onSort,
@@ -315,17 +345,40 @@ export function DataTable<T>({
   columns: Column<T>[]
   rows: T[] | undefined
   rowKey: (row: T) => string | number
+  /** For rows that lead to another page. Rows without a target are not clickable. */
+  rowTarget?: (row: T) => RowTarget | undefined
+  /** For rows that open something in place, such as a dialog. */
   onRowClick?: (row: T) => void
+  /** Adds a checkbox to every row. Keys are the ones `rowKey` returns. */
+  selection?: { keys: ReadonlySet<string | number>; onChange: (keys: Set<string | number>) => void; label: (row: T) => string }
   loading?: boolean
   sort?: string
   onSort?: (sort: string) => void
   empty?: ReactNode
 }) {
+  const navigate = useNavigate()
+  const opener = (row: T) => {
+    const target = rowTarget?.(row)
+    if (target) return () => navigate(target.to, { state: target.state })
+    return onRowClick && (() => onRowClick(row))
+  }
+  const selectedRows = selection ? (rows?.filter((r) => selection.keys.has(rowKey(r))).length ?? 0) : 0
+  const allSelected = !!rows?.length && selectedRows === rows.length
+  const select = (list: T[], on: boolean) => {
+    const keys = new Set(selection!.keys)
+    list.map(rowKey).forEach((k) => (on ? keys.add(k) : keys.delete(k)))
+    selection!.onChange(keys)
+  }
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-line bg-surface-2/60">
+            {selection && (
+              <th scope="col" className="relative w-11 min-w-11">
+                <RowCheckbox label="Select all on this page" checked={allSelected} partly={selectedRows > 0 && !allSelected} onChange={(on) => select(rows ?? [], on)} />
+              </th>
+            )}
             {columns.map((c) => {
               const active = sort?.replace('-', '') === c.sortKey
               const desc = sort?.startsWith('-')
@@ -359,6 +412,7 @@ export function DataTable<T>({
           {loading && !rows
             ? Array.from({ length: 8 }).map((_, i) => (
                 <tr key={i} className="border-b border-line last:border-0">
+                  {selection && <td />}
                   {columns.map((c) => (
                     <td key={c.key} className="px-4 py-3">
                       <Skeleton className="h-4 w-full max-w-40" />
@@ -366,30 +420,41 @@ export function DataTable<T>({
                   ))}
                 </tr>
               ))
-            : rows?.map((row) => (
-                <tr
-                  key={rowKey(row)}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn(
-                    'border-b border-line last:border-0',
-                    onRowClick && 'cursor-pointer hover:bg-surface-2/70',
-                  )}
-                >
-                  {columns.map((c, i) => (
-                    <td
-                      key={c.key}
-                      className={cn(
-                        'px-4 py-2.5 align-middle',
-                        !(c.wrap ?? i === 0) && 'whitespace-nowrap',
-                        c.align === 'right' && 'tabular text-right',
-                        c.className,
-                      )}
-                    >
-                      {c.cell(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+            : rows?.map((row) => {
+                const open = opener(row)
+                const selected = selection?.keys.has(rowKey(row))
+                return (
+                  <tr
+                    key={rowKey(row)}
+                    // Links, buttons and checkboxes inside the row do their own job.
+                    onClick={open && ((e) => { if (!(e.target as Element).closest('a, button, label')) open() })}
+                    className={cn(
+                      'border-b border-line last:border-0',
+                      open && 'cursor-pointer',
+                      selected ? 'bg-accent-soft' : open && 'hover:bg-surface-2/70',
+                    )}
+                  >
+                    {selection && (
+                      <td className="relative">
+                        <RowCheckbox label={`Select ${selection.label(row)}`} checked={!!selected} onChange={(on) => select([row], on)} />
+                      </td>
+                    )}
+                    {columns.map((c, i) => (
+                      <td
+                        key={c.key}
+                        className={cn(
+                          'px-4 py-2.5 align-middle',
+                          !(c.wrap ?? i === 0) && 'whitespace-nowrap',
+                          c.align === 'right' && 'tabular text-right',
+                          c.className,
+                        )}
+                      >
+                        {c.cell(row)}
+                      </td>
+                    ))}
+                  </tr>
+                )
+              })}
         </tbody>
       </table>
       {rows && rows.length === 0 && (empty ?? <EmptyState title="No results" description="Try adjusting the filters." />)}
@@ -397,33 +462,36 @@ export function DataTable<T>({
   )
 }
 
-export function Pagination({
-  page,
-  pageSize,
-  total,
-  onPage,
-}: {
-  page: number
-  pageSize: number
-  total: number
-  onPage: (p: number) => void
-}) {
+export function Pagination({ page, data, onPage }: { page: number; data: Page<unknown>; onPage: (p: number) => void }) {
+  const { total, page_size: pageSize } = data
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1
   const to = Math.min(total, page * pageSize)
+  // Rows can leave a list while its last page is open. `data` is still the
+  // previous page while this one loads, and says nothing about it.
+  const beyond = data.page === page && page > pages
+  useEffect(() => {
+    if (beyond) onPage(pages)
+  }, [beyond, pages, onPage])
+  const bar = useRef<HTMLDivElement>(null)
+  const go = (p: number) => {
+    onPage(p)
+    // The next page starts at its first row, not at the bottom where the button is.
+    bar.current?.closest('section')?.scrollIntoView({ block: 'start' })
+  }
   return (
-    <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-xs text-ink-3">
+    <div ref={bar} className="flex items-center justify-between border-t border-line px-4 py-2.5 text-xs text-ink-3">
       <span className="tabular">
         {from.toLocaleString()}-{to.toLocaleString()} of {total.toLocaleString()}
       </span>
       <div className="flex items-center gap-1">
-        <Button size="sm" variant="ghost" onClick={() => onPage(page - 1)} disabled={page <= 1} aria-label="Previous page">
+        <Button size="sm" variant="ghost" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous page">
           <ChevronLeft className="size-4" />
         </Button>
         <span className="tabular px-1">
           Page {page} of {pages.toLocaleString()}
         </span>
-        <Button size="sm" variant="ghost" onClick={() => onPage(page + 1)} disabled={page >= pages} aria-label="Next page">
+        <Button size="sm" variant="ghost" onClick={() => go(page + 1)} disabled={page >= pages} aria-label="Next page">
           <ChevronRight className="size-4" />
         </Button>
       </div>

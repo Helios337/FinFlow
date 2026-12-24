@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 from sqlalchemy import text
 
 from .. import db, workflow
 from ..pagination import PageParams, Where, order_clause, paginate
+from ..schemas import CaseRef
 from ..workflow import Actor, CaseState, WorkflowError
 from . import ledger, spend
 
@@ -23,9 +25,9 @@ CASE_FROM = (
     "exception_cases c LEFT JOIN app_users u ON u.id = c.assignee_id "
     "LEFT JOIN app_users pu ON pu.id = c.proposed_by"
 )
-SEVERITY_ORDER = "CASE c.severity WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END"
+SEVERITY_RANK = "CASE c.severity WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 ELSE 1 END"
 CASE_SORT = {
-    "severity": SEVERITY_ORDER,
+    "severity": SEVERITY_RANK,
     "amount": "c.amount",
     "due_at": "c.due_at",
     "created_at": "c.created_at",
@@ -66,13 +68,13 @@ def list_cases(
     overdue: bool | None = None,
     q: str | None = None,
     sort: str | None = None,
-    actor_id: int | None = None,
+    actor: Actor | None = None,
 ) -> dict:
     where = Where().eq("c.source", source).eq("c.severity", severity)
     if status:
         where.add("c.status = ANY(:statuses)", statuses=list(status))
-    if assignee == "me" and actor_id:
-        where.add("c.assignee_id = :me", me=actor_id)
+    if assignee == "me" and actor:
+        where.add("c.assignee_id = :me", me=actor.id)
     elif assignee == "unassigned":
         where.add("c.assignee_id IS NULL")
     elif assignee and assignee.isdigit():
@@ -85,8 +87,11 @@ def list_cases(
             where.add("c.id = :case_id", case_id=int(term[3:]))
         else:
             where.search(["c.title", "c.entity_name", "c.source_ref", "c.category"], term)
-    order = order_clause(sort, CASE_SORT, f"{SEVERITY_ORDER}, c.amount DESC NULLS LAST")
-    return paginate(CASE_COLUMNS, CASE_FROM, where, f"{order}, c.id", page)
+    order = order_clause(sort, CASE_SORT, f"{SEVERITY_RANK} DESC, c.amount DESC NULLS LAST")
+    result = paginate(CASE_COLUMNS, CASE_FROM, where, f"{order}, c.id", page)
+    for case in result["items"]:
+        case.update(_permissions(case, actor))
+    return result
 
 
 def stats(actor_id: int | None = None) -> dict:
@@ -200,10 +205,18 @@ def get_case(case_id: int, actor: Actor | None = None) -> dict | None:
         return None
     case["events"] = _events(case_id)
     case["context"] = _context(case)
+    return {**case, **_permissions(case, actor)}
+
+
+def _permissions(case: dict, actor: Actor | None) -> dict:
+    """What the acting user may do with the case, so the UI offers only that."""
+    if actor is None:
+        return {"allowed_actions": [], "can_assign": False}
     state = CaseState(case["status"], case["assignee_id"], case["proposed_by"])
-    case["allowed_actions"] = workflow.allowed_actions(state, actor) if actor else []
-    case["can_assign"] = _can_assign(state, actor) if actor else False
-    return case
+    return {
+        "allowed_actions": workflow.allowed_actions(state, actor),
+        "can_assign": _can_assign(state, actor),
+    }
 
 
 def _can_assign(state: CaseState, actor: Actor) -> bool:
@@ -302,11 +315,15 @@ def transition(
             _event(conn, case_id, actor.id, "assigned", payload={"assignee_id": actor.id})
 
 
+def _check_assignee(assignee_id: int | None) -> None:
+    if assignee_id is not None and get_user(assignee_id) is None:
+        raise WorkflowError("Unknown assignee.", 422)
+
+
 def assign(
     case_id: int, actor: Actor, assignee_id: int | None, expected_version: int | None = None
 ) -> None:
-    if assignee_id is not None and get_user(assignee_id) is None:
-        raise WorkflowError("Unknown assignee.", 422)
+    _check_assignee(assignee_id)
     with db.app_engine.begin() as conn:
         row = _lock(conn, case_id, expected_version)
         state = CaseState(row["status"], row["assignee_id"], row["proposed_by"])
@@ -327,6 +344,41 @@ def assign(
             "assigned",
             payload={"assignee_id": assignee_id, "previous_assignee_id": row["assignee_id"]},
         )
+
+
+def _each(refs: list[CaseRef], command: Callable[[CaseRef], None]) -> dict:
+    """Run a command on every case and report the ones that did not change.
+
+    Each case keeps its own transaction, rules, version check and audit event,
+    so one that a colleague just changed never blocks the others.
+    """
+    done, failed = [], []
+    for ref in {r.id: r for r in refs}.values():
+        try:
+            command(ref)
+            done.append(ref.id)
+        except WorkflowError as exc:
+            failed.append({"id": ref.id, "case_number": f"FF-{ref.id:06d}", "reason": exc.message})
+    return {"done": done, "failed": failed}
+
+
+def transition_many(
+    refs: list[CaseRef],
+    actor: Actor,
+    action_name: str,
+    note: str | None = None,
+    resolution_code: str | None = None,
+) -> dict:
+    # A missing note is wrong for every case: say so once and change nothing.
+    workflow.check_input(workflow.ACTIONS[action_name], note, resolution_code)
+    return _each(
+        refs, lambda c: transition(c.id, actor, action_name, note, resolution_code, c.version)
+    )
+
+
+def assign_many(refs: list[CaseRef], actor: Actor, assignee_id: int | None) -> dict:
+    _check_assignee(assignee_id)
+    return _each(refs, lambda c: assign(c.id, actor, assignee_id, c.version))
 
 
 def comment(case_id: int, actor: Actor, body: str) -> None:

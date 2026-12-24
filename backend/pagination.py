@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Annotated
 
@@ -10,6 +11,7 @@ from fastapi import Query
 from . import db
 
 MAX_PAGE_SIZE = 200
+MAX_PAGE = 1_000_000  # keeps OFFSET inside PostgreSQL's bigint
 
 
 @dataclass
@@ -23,7 +25,7 @@ class PageParams:
 
 
 def page_params(
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 25,
 ) -> PageParams:
     return PageParams(page, page_size)
@@ -45,7 +47,9 @@ class Where:
 
     def search(self, columns: list[str], q: str | None) -> Where:
         if q and q.strip():
-            self.params["q"] = f"%{q.strip()}%"
+            # % and _ are LIKE wildcards; people who type them mean the characters.
+            literal = re.sub(r"([\\%_])", r"\\\1", q.strip())
+            self.params["q"] = f"%{literal}%"
             self.clauses.append("(" + " OR ".join(f"{c} ILIKE :q" for c in columns) + ")")
         return self
 

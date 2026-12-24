@@ -50,7 +50,7 @@ export function OverviewPage() {
         <StatTile label="Closed (30 days)" value={num(cases.closed_30d)} icon={<CheckCircle2 className="size-4" />} tone="good" hint={cases.avg_hours_to_close ? `Avg ${duration(cases.avg_hours_to_close)} to close` : 'No closures yet'} />
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartCard
           className="xl:col-span-2"
           title="City of Chicago vendor payments"
@@ -84,7 +84,7 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Spend-audit findings by rule" subtitle={`${num(spend.total_findings)} findings - ${money(spend.duplicate_exposure, 'USD', { compact: true })} potential duplicate recovery`}>
           <BarList
             items={spend.findings.map((f) => ({ key: f.rule_id, label: `${f.rule_id} - ${f.rule_name}`, value: f.exposure, sub: `${num(f.count)} findings (${num(f.high)} high)` }))}

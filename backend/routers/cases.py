@@ -9,8 +9,11 @@ from ..deps import current_actor, optional_actor
 from ..pagination import PageParams, page_params
 from ..schemas import (
     AssignRequest,
-    Case,
+    BulkAssignRequest,
+    BulkResult,
+    BulkTransitionRequest,
     CaseDetail,
+    CaseRow,
     CaseSource,
     CaseStatus,
     CommentRequest,
@@ -48,7 +51,7 @@ def workflow_meta():
     }
 
 
-@router.get("/cases", response_model=Page[Case])
+@router.get("/cases", response_model=Page[CaseRow])
 def list_cases(
     page: Annotated[PageParams, Depends(page_params)],
     actor: Annotated[Actor | None, Depends(optional_actor)],
@@ -69,7 +72,7 @@ def list_cases(
         overdue=overdue,
         q=q,
         sort=sort,
-        actor_id=actor.id if actor else None,
+        actor=actor,
     )
 
 
@@ -84,6 +87,16 @@ def get_case(case_id: int, actor: Annotated[Actor | None, Depends(optional_actor
     if case is None:
         raise HTTPException(404, "Case not found.")
     return case
+
+
+@router.post("/cases/transition", response_model=BulkResult)
+def transition_many(body: BulkTransitionRequest, actor: Annotated[Actor, Depends(current_actor)]):
+    return cases.transition_many(body.cases, actor, body.action, body.note, body.resolution_code)
+
+
+@router.post("/cases/assign", response_model=BulkResult)
+def assign_many(body: BulkAssignRequest, actor: Annotated[Actor, Depends(current_actor)]):
+    return cases.assign_many(body.cases, actor, body.assignee_id)
 
 
 @router.post("/cases/{case_id}/transition", response_model=CaseDetail)

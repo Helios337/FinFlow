@@ -13,6 +13,7 @@ import {
   ErrorState,
   PageHeader,
   Pagination,
+  RowLink,
   Select,
   SeverityBadge,
   Skeleton,
@@ -105,7 +106,7 @@ function SpendOverview({ s, onRule }: { s: SpendSummary; onRule: (rule: string) 
           rows: monthly.map((m) => [month(m.month), money(m.contract, 'USD'), money(m.direct_voucher, 'USD'), num(m.payments)]),
         }}
       />
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card title="Findings by rule" subtitle="Click a rule to review its findings">
           <ul className="divide-y divide-line">
             {s.findings.map((r) => (
@@ -157,7 +158,7 @@ function FindingsTab({ f, setF, summary }: { f: F; setF: (p: Partial<F>) => void
       header: 'Finding',
       cell: (r) => (
         <div className="max-w-xl">
-          <div className="font-medium text-ink">{r.vendor_name}</div>
+          <button onClick={() => setOpen(r.finding_key)} className="text-left font-medium text-ink hover:underline">{r.vendor_name}</button>
           <div className="mt-0.5 line-clamp-1 text-xs text-ink-3" title={r.reason}>{r.reason}</div>
         </div>
       ),
@@ -192,7 +193,7 @@ function FindingsTab({ f, setF, summary }: { f: F; setF: (p: Partial<F>) => void
       ) : (
         <>
           <DataTable columns={columns} rows={data?.items} loading={!data} rowKey={(r) => r.finding_key} onRowClick={(r) => setOpen(r.finding_key)} sort={f.sort} onSort={(sort) => setF({ sort })} />
-          {data && <Pagination page={page} pageSize={data.page_size} total={data.total} onPage={(p) => setF({ page: String(p) })} />}
+          {data && <Pagination page={page} data={data} onPage={(p) => setF({ page: String(p) })} />}
         </>
       )}
       {open && <FindingDialog findingKey={open} onClose={() => setOpen(null)} onOpenCase={(id) => navigate(`/cases/${id}`)} />}
@@ -254,7 +255,6 @@ function FindingDialog({ findingKey, onClose, onOpenCase }: { findingKey: string
 }
 
 function PaymentsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
-  const navigate = useNavigate()
   const [search, setSearch] = useDebouncedSearch(f.q, (q) => setF({ q }))
   const page = Number(f.page) || 1
   const { data, error } = useQuery({
@@ -269,8 +269,9 @@ function PaymentsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
       }),
     placeholderData: keepPreviousData,
   })
+  const profile = (p: PublicPayment) => ({ to: `/spend/vendors/${encodeURIComponent(p.vendor_key!)}` })
   const columns: Column<PublicPayment>[] = [
-    { key: 'vendor', header: 'Vendor', sortKey: 'vendor', cell: (p) => <span className="font-medium text-ink">{p.vendor_name}</span> },
+    { key: 'vendor', header: 'Vendor', sortKey: 'vendor', cell: (p) => <RowLink {...profile(p)} className="font-medium text-ink">{p.vendor_name}</RowLink> },
     { key: 'voucher', header: 'Voucher', cell: (p) => <span className="tabular text-ink-2">{p.voucher_number ?? '-'}</span> },
     { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular text-ink-2">{p.contract_number}</span>) },
     { key: 'dept', header: 'Department', cell: (p) => <span className="block max-w-64 truncate text-ink-2">{p.department_name ?? '-'}</span> },
@@ -297,11 +298,11 @@ function PaymentsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
             rows={data?.items}
             loading={!data}
             rowKey={(p) => p.payment_id}
-            onRowClick={(p) => p.vendor_key && navigate(`/spend/vendors/${encodeURIComponent(p.vendor_key)}`)}
+            rowTarget={profile}
             sort={f.sort}
             onSort={(sort) => setF({ sort })}
           />
-          {data && <Pagination page={page} pageSize={data.page_size} total={data.total} onPage={(p) => setF({ page: String(p) })} />}
+          {data && <Pagination page={page} data={data} onPage={(p) => setF({ page: String(p) })} />}
         </>
       )}
     </Card>

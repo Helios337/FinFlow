@@ -140,14 +140,19 @@ def check_transition(
     # Segregation of duties: whoever proposed a resolution cannot approve it.
     if action_name == "approve" and case.proposed_by == actor.id:
         raise WorkflowError("You cannot approve a resolution you proposed.", 403)
+    check_input(action, note, resolution_code)
+    return action
+
+
+def check_input(action: Action, note: str | None, resolution_code: str | None) -> None:
+    """Validate what the actor typed, which does not depend on the case."""
     if action.needs_note and not (note and note.strip()):
         raise WorkflowError("A note is required for this action.")
     if action.needs_resolution:
         if resolution_code not in RESOLUTION_CODES:
             raise WorkflowError("A valid resolution code is required.")
-        if action_name == "dismiss" and resolution_code not in DISMISS_CODES:
+        if action.name == "dismiss" and resolution_code not in DISMISS_CODES:
             raise WorkflowError("Dismiss only with: " + ", ".join(sorted(DISMISS_CODES)) + ".")
-    return action
 
 
 def check_assign(case: CaseState, actor: Actor, assignee_id: int | None) -> None:

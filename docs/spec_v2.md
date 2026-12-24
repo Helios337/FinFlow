@@ -83,6 +83,9 @@ open --start--> in_review --propose--> pending_approval --approve--> resolved
 - Analysts may start, propose or dismiss only cases assigned to them or unassigned.
   They may take an unassigned case or release their own; approvers and admins may assign anyone.
 - Every write locks the case row and checks an optional expected `version` (optimistic locking), so two people acting on stale screens get a 409 instead of overwriting each other.
+- Start, dismiss and assign also work on up to 200 cases at once.
+  Each case runs in its own transaction with the same rules, version check and event, so one that cannot change is reported and does not block the others.
+  Propose, approve, reject and reopen are single-case only: each needs a person to look at that case.
 - Every action writes an immutable row to `case_events` (actor, action, from and to status, comment, timestamp).
 
 SLA due dates follow severity: HIGH 3 days, MEDIUM 7 days, LOW 14 days (`config.CASE_SLA_DAYS`).
@@ -105,13 +108,13 @@ This enforces roles in the API but is not authentication; real auth is out of sc
 
 All routes live under `/api`.
 List endpoints are paginated (`page`, `page_size` up to 200, response `{items, total, page, page_size}`) and support filters, free-text search and allowlisted sorting.
-Resources: overview KPIs, public spend summary, payments, findings and vendor profiles, ledger metrics, reconciliation, controls, anomalies, vendor 360, cases (list, detail, assign, transition, comment, stats), users and workflow metadata.
+Resources: overview KPIs, public spend summary, payments, findings and vendor profiles, ledger metrics, reconciliation, controls, anomalies, vendor 360, cases (list, detail, assign and transition for one or many, comment, stats), users and workflow metadata.
 Workflow rule violations return 403 (role or ownership), 409 (wrong state or stale version) or 422 (missing note or invalid code).
 
 ## Frontend
 
 React + TypeScript (Vite), Tailwind CSS, TanStack Query, React Router, Recharts.
-Pages: Overview, Cases (queue and detail with timeline and actions), Spend audit (real data), Reconciliation, Controls & anomalies, Vendors, AI copilot.
+Pages: Overview, Cases (queue with actions on several cases, and detail with timeline and actions), Spend audit (real data), Reconciliation, Controls & anomalies, Vendors, AI copilot.
 Light and dark themes; below 1024px the sidebar becomes a drawer.
 Every chart has a table view.
 

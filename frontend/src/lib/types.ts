@@ -45,6 +45,14 @@ export interface Case {
   resolved_at: string | null
   version: number
   overdue: boolean
+  allowed_actions: ActionName[]
+  can_assign: boolean
+}
+
+/** Outcome of one action on many cases: some may have been left unchanged. */
+export interface BulkResult {
+  done: number[]
+  failed: { id: number; case_number: string; reason: string }[]
 }
 
 export interface CaseEvent {
@@ -64,8 +72,6 @@ export interface CaseEvent {
 export interface CaseDetail extends Case {
   events: CaseEvent[]
   context: Record<string, any>
-  allowed_actions: ActionName[]
-  can_assign: boolean
 }
 
 export interface WorkflowMeta {
