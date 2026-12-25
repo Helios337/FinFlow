@@ -198,6 +198,8 @@ All settings live in `.env` (see [.env.example](.env.example)).
 make check      # ruff, format check, TypeScript, oxlint, pytest, vitest
 ```
 
+Run the pipeline first: the tests read the ledger files it generates.
+
 - **Unit tests** cover reconciliation and control recall on injected errors, metric sanity, AI SQL guardrails, every workflow transition and permission rule, and each spend-audit rule on hand-built data.
 - **Real-data tests** assert that all six rules fire on the committed Chicago sample and that every finding is well formed.
 - **API integration tests** drive a full review cycle through the HTTP API against PostgreSQL and prove the database roles: the API cannot rewrite the audit trail and the copilot cannot write at all.
@@ -245,6 +247,11 @@ FinFlow/
 - Spend-audit thresholds are heuristics tuned on 2025-2026 data, not legal limits.
 - The ledger is synthetic and assumes one payment per invoice; inventory turnover is approximated without COGS.
 - Power BI dashboards are authored in Power BI Desktop and are not part of the automated build.
+
+## Contributing
+
+New contributors are welcome.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setup, choosing an issue and opening a pull request.
 
 ## License
 
