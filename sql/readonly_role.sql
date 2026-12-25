@@ -6,9 +6,13 @@
 -- through the pipeline's admin role and the API's workflow role
 -- (sql/app_role.sql).
 --
--- Applied by python/migrate.py on every run (so grants always cover the
--- current set of relations); migrate.py also sets the password from
--- POSTGRES_RO_PASSWORD.
+-- It can read only the tables and views listed below. Keep the list in step
+-- with ALLOWED_TABLES in backend/ai/copilot.py (an integration test compares
+-- them). New relations are not readable until they are added to both.
+--
+-- Applied by python/migrate.py on every run. The REVOKEs clear earlier grants
+-- first, so databases created when this role could read every table lose that
+-- access too. migrate.py also sets the password from POSTGRES_RO_PASSWORD.
 -- ============================================================================
 
 DO $$
@@ -20,7 +24,34 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA public TO financeops_ro;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO financeops_ro;
-GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO financeops_ro;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO financeops_ro;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO financeops_ro;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM financeops_ro;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM financeops_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM financeops_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM financeops_ro;
+
+GRANT SELECT ON
+    vendors,
+    vendor_invoices,
+    payments,
+    bank_transactions,
+    purchase_orders,
+    purchase_order_items,
+    customer_invoices,
+    customers,
+    inventory,
+    inventory_movements,
+    reconciliation_results,
+    anomalies,
+    controls_violations,
+    warehouses,
+    products,
+    employees,
+    expenses,
+    fx_rates,
+    v_vendor_invoices_inr,
+    v_ap_aging,
+    v_reconciliation_summary,
+    public_payments,
+    audit_findings,
+    exception_cases
+TO financeops_ro;

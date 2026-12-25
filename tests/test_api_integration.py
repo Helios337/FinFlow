@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from backend import db
+from backend.ai.copilot import ALLOWED_TABLES, run_readonly
 
 pytestmark = pytest.mark.integration
 
@@ -198,7 +199,53 @@ def test_copilot_role_is_read_only():
         conn.execute(text("UPDATE exception_cases SET title = 'x' WHERE false"))
 
 
-def test_copilot_answers_a_builtin_question():
-    r = client.post("/api/ai/ask", json={"question": "How many open cases are there by status?"})
+def test_copilot_role_reads_only_the_allowlisted_tables():
+    """The grants in sql/readonly_role.sql and ALLOWED_TABLES must not drift apart."""
+    with db.ro_engine.connect() as conn:
+        readable = conn.execute(
+            text(
+                "SELECT relname FROM pg_class "
+                "WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'v', 'm', 'p', 'f') "
+                "AND has_any_column_privilege(oid, 'SELECT')"
+            )
+        ).scalars()
+        assert set(readable) == ALLOWED_TABLES
+
+
+def test_copilot_role_gets_no_access_to_new_tables():
+    with admin_engine().connect() as conn, conn.begin() as tx:
+        conn.execute(text("CREATE TABLE copilot_grant_probe (id INT)"))
+        assert not conn.execute(
+            text("SELECT has_table_privilege('financeops_ro', 'copilot_grant_probe', 'SELECT')")
+        ).scalar_one()
+        tx.rollback()
+
+
+def test_copilot_query_on_a_hidden_table_is_denied_by_the_database():
+    """Even SQL that never went through validate_sql cannot read app_users."""
+    with pytest.raises(DBAPIError, match="permission denied"):
+        run_readonly("SELECT u.email FROM vendors v, app_users u")
+
+
+def test_copilot_runs_extract_queries():
+    assert run_readonly("SELECT EXTRACT(YEAR FROM invoice_date) AS y FROM vendor_invoices")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Duplicate payments in Chicago spend",
+        "Spend by department",
+        "How many open cases are there by status?",
+        "Top vendors by outstanding payables",
+        "Overdue invoices",
+        "Reconciliation match rate",
+        "Anomalies by type",
+        "Inventory value by warehouse",
+    ],
+)
+def test_copilot_answers_builtin_questions(question, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    r = client.post("/api/ai/ask", json={"question": question})
     assert r.status_code == 200
     assert r.json()["rows"]

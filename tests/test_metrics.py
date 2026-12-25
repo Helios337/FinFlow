@@ -1,5 +1,6 @@
 """Metrics, anomaly and AI guardrail tests."""
 
+import pytest
 from finance_metrics import compute
 from reconciliation import load_frames as rload
 from reconciliation import reconcile
@@ -60,6 +61,66 @@ def test_guardrail_blocks_quoted_and_multi_statement():
     assert ok
     # multiple statements in one string are rejected
     assert validate_sql("SELECT 1 FROM vendors; SELECT 2 FROM vendors")[0] is False
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # comma joins
+        "SELECT u.email FROM vendors v, app_users u",
+        "SELECT 1 FROM vendors v, payments p, app_users u",
+        'SELECT 1 FROM vendors v, "app_users" u',
+        "SELECT 1 FROM vendors v, public.app_users u",
+        "SELECT 1 FROM vendors v, ONLY app_users u",
+        "SELECT 1 FROM vendors/**/,/**/app_users",
+        "SELECT 1 FROM (vendors v CROSS JOIN app_users u)",
+        # schema-qualified names: only public is allowed
+        "SELECT * FROM public.app_users",
+        'SELECT * FROM "public"."app_users"',
+        "SELECT * FROM other.vendors",
+        "SELECT * FROM otherdb.public.vendors",
+        "SELECT 1 FROM vendors, pg_catalog.pg_roles",
+        # a quoted name is case-sensitive, so this is not the vendors table
+        'SELECT * FROM "Vendors"',
+        # subqueries, set operations and CTEs
+        "SELECT * FROM (SELECT * FROM vendors v, app_users u) q",
+        "SELECT (SELECT max(email) FROM app_users) FROM vendors",
+        "SELECT 1 FROM vendors WHERE EXISTS (SELECT 1 FROM payments, app_users)",
+        "SELECT 1 FROM vendors v, LATERAL (SELECT email FROM app_users) u",
+        "SELECT vendor_name FROM vendors UNION SELECT email FROM app_users",
+        "SELECT vendor_name FROM vendors UNION TABLE app_users",
+        "SELECT * FROM (WITH x AS (SELECT * FROM app_users) SELECT * FROM x) q",
+        # functions are not tables, and some run SQL held in a string
+        "SELECT * FROM generate_series(1, 3)",
+        "SELECT query_to_xml('SELECT * FROM app_users', true, true, '') FROM vendors",
+        # FROM inside a function call is not a FROM clause
+        "SELECT EXTRACT(YEAR FROM now())",
+        # not parseable
+        "SELECT * FROM vendors) q, (SELECT * FROM payments",
+    ],
+)
+def test_guardrail_table_allowlist_cannot_be_bypassed(sql):
+    assert validate_sql(sql)[0] is False
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT EXTRACT(YEAR FROM invoice_date) FROM vendor_invoices",
+        "SELECT SUBSTRING(vendor_name FROM 1 FOR 3), TRIM(BOTH ' ' FROM region) FROM vendors",
+        "SELECT 1 FROM payments WHERE status IS DISTINCT FROM approval_status",
+        "SELECT * FROM vendors WHERE vendor_name = 'x from app_users'",
+        "SELECT v.vendor_id FROM vendors v, payments p",
+        'SELECT * FROM public.vendors JOIN "public"."payments" ON true',
+        "SELECT * FROM VENDORS",
+        "SELECT q.n FROM (SELECT COUNT(*) AS n FROM payments) q",
+        "SELECT 1 FROM vendors WHERE vendor_id IN (SELECT vendor_id FROM vendor_invoices)",
+        "SELECT vendor_id FROM vendors UNION ALL SELECT invoice_id FROM payments",
+    ],
+)
+def test_guardrail_allows_valid_queries(sql):
+    ok, err = validate_sql(sql)
+    assert ok, err
 
 
 def test_payables_include_partial_residual(raw):
