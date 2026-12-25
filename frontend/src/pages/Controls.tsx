@@ -57,15 +57,15 @@ function ControlsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
             key={c.rule_id}
             onClick={() => setF({ rule_id: f.rule_id === c.rule_id ? '' : c.rule_id })}
             aria-pressed={f.rule_id === c.rule_id}
-            className={cn('rounded-xl border bg-surface p-4 text-left shadow-xs hover:border-line-strong', f.rule_id === c.rule_id ? 'border-accent ring-2 ring-accent/20' : 'border-line')}
+            className={cn('flex flex-col rounded-xl border bg-surface p-4 text-left shadow-xs hover:border-line-strong', f.rule_id === c.rule_id ? 'border-accent ring-2 ring-accent/20' : 'border-line')}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex w-full items-center justify-between">
               <Badge>{c.rule_id}</Badge>
               {c.severity && c.count > 0 && <SeverityBadge severity={c.severity} />}
             </div>
             <div className="mt-2 text-sm font-medium text-ink">{c.name}</div>
             <div className="text-xs text-ink-3">{CONTROL_DESC[c.rule_id]}</div>
-            <div className="tabular mt-2 text-xl font-semibold text-ink">{num(c.count)} <span className="text-xs font-normal text-ink-3">violations</span></div>
+            <div className="tabular mt-auto pt-2 text-xl font-semibold text-ink">{num(c.count)} <span className="text-xs font-normal text-ink-3">violations</span></div>
           </button>
         ))}
       </div>
@@ -85,7 +85,7 @@ function ControlsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
                 { key: 'sev', header: 'Severity', cell: (r: any) => <SeverityBadge severity={r.severity} /> },
               ]}
             />
-            {data && <Pagination page={page} pageSize={data.page_size} total={data.total} onPage={(p) => setF({ page: String(p) })} />}
+            {data && <Pagination page={page} data={data} onPage={(p) => setF({ page: String(p) })} />}
           </>
         )}
       </Card>
@@ -128,7 +128,7 @@ function AnomaliesTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
               { key: 'obs', header: 'Observed', align: 'right', cell: (r: any) => money(r.observed_value, 'INR') },
             ]}
           />
-          {data && <Pagination page={page} pageSize={data.page_size} total={data.total} onPage={(p) => setF({ page: String(p) })} />}
+          {data && <Pagination page={page} data={data} onPage={(p) => setF({ page: String(p) })} />}
         </>
       )}
     </Card>

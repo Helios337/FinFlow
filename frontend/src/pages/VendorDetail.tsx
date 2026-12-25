@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { BarList, ChartCard, ColumnChart } from '../components/charts'
-import { Badge, Card, DataTable, EmptyState, ErrorState, KeyValue, PageHeader, SeverityBadge, Skeleton, StatTile, StatusBadge } from '../components/ui'
+import { Badge, Card, DataTable, EmptyState, ErrorState, KeyValue, PageHeader, RowLink, SeverityBadge, Skeleton, StatTile, StatusBadge } from '../components/ui'
 import { api } from '../lib/api'
 import { date, money, month, num, reconLabel, titleCase } from '../lib/format'
 import type { CaseStatus, Severity } from '../lib/types'
@@ -31,7 +31,6 @@ const BUCKETS = ['Current', '1-30', '31-60', '61-90', '90+']
 
 export function VendorDetailPage() {
   const { id } = useParams()
-  const navigate = useNavigate()
   const { data: v, error } = useQuery({ queryKey: ['ledger', 'vendor', id], queryFn: () => api.get<Vendor>(`/ledger/vendors/${id}`) })
   if (error) return <ErrorState error={error} />
   if (!v) return <Skeleton className="h-96" />
@@ -46,7 +45,7 @@ export function VendorDetailPage() {
         <StatTile label="Reconciliation exceptions" value={num(v.exception_count)} tone={v.exception_count ? 'warning' : 'default'} />
         <StatTile label="Open cases" value={num(v.open_cases.length)} tone={v.open_cases.length ? 'critical' : 'default'} />
       </div>
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartCard
           className="xl:col-span-2"
           title="Monthly invoiced spend (INR)"
@@ -57,14 +56,14 @@ export function VendorDetailPage() {
           <BarList items={aging.map((a) => ({ label: a.bucket === 'Current' ? 'Not yet due' : `${a.bucket} days`, value: a.amount, sub: `${num(a.count)} invoices` }))} formatValue={(x) => money(x, 'INR', { compact: true })} />
         </Card>
       </div>
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card title="Profile">
           <KeyValue items={[['Region', v.region], ['Payment terms', `${v.payment_terms_days} days`], ['Status', titleCase(v.status)], ...v.status_breakdown.map((s) => [reconLabel(s.status), num(s.count)] as [string, string])]} />
         </Card>
         <Card title="Open cases" className="xl:col-span-2" bodyClassName="p-0">
           {v.open_cases.length === 0 ? <EmptyState title="No open cases" description="Nothing needs review for this vendor." /> : (
-            <DataTable rows={v.open_cases} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/cases/${c.id}`)} columns={[
-              { key: 't', header: 'Case', cell: (c) => <span className="font-medium text-ink">{c.title}</span> },
+            <DataTable rows={v.open_cases} rowKey={(c) => c.id} rowTarget={(c) => ({ to: `/cases/${c.id}` })} columns={[
+              { key: 't', header: 'Case', cell: (c) => <RowLink to={`/cases/${c.id}`} className="font-medium text-ink">{c.title}</RowLink> },
               { key: 's', header: 'Severity', cell: (c) => <SeverityBadge severity={c.severity} /> },
               { key: 'st', header: 'Status', cell: (c) => <StatusBadge status={c.status} /> },
             ]} />

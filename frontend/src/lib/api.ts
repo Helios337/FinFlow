@@ -40,6 +40,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    throw new ApiError(0, 'No answer from the server. Check your connection and try again.')
   })
   if (!res.ok) {
     let message = res.statusText

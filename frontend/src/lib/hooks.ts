@@ -1,5 +1,13 @@
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { api } from './api'
+import type { WorkflowMeta } from './types'
+
+/** Labels, resolution codes and rules of the workflow. They change only with a release. */
+export function useWorkflow() {
+  return useQuery({ queryKey: ['workflow'], queryFn: () => api.get<WorkflowMeta>('/workflow'), staleTime: Infinity }).data
+}
 
 /** Filter state stored in the URL query string (shareable, survives reload).
  *  Changing any filter other than `page` resets to page 1. */
@@ -30,7 +38,8 @@ export function useUrlState<T extends Record<string, string>>(defaults: T) {
   return [state, update] as const
 }
 
-/** Local search text that syncs to `current` (URL state) after a 300 ms pause. */
+/** Local search text that syncs to `current` (URL state) after a 300 ms pause,
+ *  and follows `current` when a menu link or the back button changes it. */
 export function useDebouncedSearch(current: string, commit: (q: string) => void) {
   const [value, setValue] = useState(current)
   // Keep the latest callback without restarting the timer on every render.
@@ -38,8 +47,19 @@ export function useDebouncedSearch(current: string, commit: (q: string) => void)
   useEffect(() => {
     commitRef.current = commit
   })
+  const known = useRef(current)
   useEffect(() => {
-    const t = setTimeout(() => value !== current && commitRef.current(value), 300)
+    // Skip our own commit coming back: the user may have typed more since then.
+    if (current === known.current) return
+    known.current = current
+    setValue(current)
+  }, [current])
+  useEffect(() => {
+    if (value === current) return
+    const t = setTimeout(() => {
+      known.current = value
+      commitRef.current(value)
+    }, 300)
     return () => clearTimeout(t)
   }, [value, current])
   return [value, setValue] as const

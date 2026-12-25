@@ -16,15 +16,14 @@ import {
   Zap,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
+import { ActionDialog } from '../components/ActionDialog'
 import {
   Badge,
   Button,
   Card,
   DataTable,
-  Dialog,
   ErrorState,
-  Field,
   KeyValue,
   PageHeader,
   Select,
@@ -33,9 +32,10 @@ import {
   SourceBadge,
   StatusBadge,
   Textarea,
-  } from '../components/ui'
+} from '../components/ui'
 import { ApiError, api } from '../lib/api'
 import { STATUS_LABEL, date, dateTime, money, relative, reconLabel, titleCase } from '../lib/format'
+import { useWorkflow } from '../lib/hooks'
 import { useSession } from '../lib/session-context'
 import type { ActionName, CaseDetail, CaseEvent, PublicPayment, User, WorkflowMeta } from '../lib/types'
 
@@ -59,11 +59,12 @@ const PAST: Record<ActionName, string> = {
 
 export function CaseDetailPage() {
   const { id } = useParams()
+  const { state } = useLocation()
   const { user, users } = useSession()
   const qc = useQueryClient()
   const key = ['case', id, user?.id]
   const { data: c, error } = useQuery({ queryKey: key, queryFn: () => api.get<CaseDetail>(`/cases/${id}`) })
-  const { data: meta } = useQuery({ queryKey: ['workflow'], queryFn: () => api.get<WorkflowMeta>('/workflow'), staleTime: Infinity })
+  const meta = useWorkflow()
   const [pending, setPending] = useState<ActionName | null>(null)
   const [banner, setBanner] = useState<{ tone: 'error' | 'ok'; text: string; userId?: number } | null>(null)
 
@@ -74,9 +75,12 @@ export function CaseDetailPage() {
     qc.invalidateQueries({ queryKey: ['users'] })
     setBanner({ tone: 'ok', text: message, userId: user?.id })
   }
+  const refreshOnConflict = (err: unknown) => {
+    if (err instanceof ApiError && err.status === 409) qc.invalidateQueries({ queryKey: key })
+  }
   const onError = (err: unknown) => {
     setBanner({ tone: 'error', text: err instanceof Error ? err.message : 'Action failed.', userId: user?.id })
-    if (err instanceof ApiError && err.status === 409) qc.invalidateQueries({ queryKey: key })
+    refreshOnConflict(err)
   }
 
   const transition = useMutation({
@@ -86,7 +90,8 @@ export function CaseDetailPage() {
       setPending(null)
       onSuccess(d, `${meta?.actions[v.action].label ?? 'Action'} recorded. Case is now ${STATUS_LABEL[d.status].toLowerCase()}.`)
     },
-    onError,
+    // The dialog shows its own error; the banner would be hidden behind it.
+    onError: (err) => (pending ? refreshOnConflict(err) : onError(err)),
   })
   const assign = useMutation({
     mutationFn: (assignee_id: number | null) => api.post<CaseDetail>(`/cases/${id}/assign`, { assignee_id, version: c?.version }),
@@ -108,7 +113,7 @@ export function CaseDetailPage() {
 
   return (
     <>
-      <Link to="/cases" className="mb-4 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink">
+      <Link to={`/cases${state?.filters ?? ''}`} className="mb-4 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink">
         <ArrowLeft className="size-4" /> Back to cases
       </Link>
       <PageHeader
@@ -139,7 +144,7 @@ export function CaseDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]">
         <div className="min-w-0 space-y-6">
           <Card title="Finding">
             <p className="text-sm leading-relaxed text-ink">{c.description}</p>
@@ -177,7 +182,11 @@ export function CaseDetailPage() {
                     key={a}
                     variant={PRIMARY.includes(a) ? 'primary' : a === 'dismiss' ? 'danger' : 'secondary'}
                     className="justify-start"
-                    onClick={() => (meta.actions[a].needs_note ? setPending(a) : transition.mutate({ action: a }))}
+                    onClick={() => {
+                      transition.reset()
+                      if (meta.actions[a].needs_note) setPending(a)
+                      else transition.mutate({ action: a })
+                    }}
                     loading={transition.isPending && transition.variables?.action === a}
                   >
                     {ACTION_ICON[a]} {meta.actions[a].label}
@@ -251,6 +260,7 @@ export function CaseDetailPage() {
           action={pending}
           meta={meta}
           loading={transition.isPending}
+          error={transition.error?.message}
           onClose={() => setPending(null)}
           onSubmit={(note, code) => transition.mutate({ action: pending, note, resolution_code: code })}
         />
@@ -263,55 +273,8 @@ function Mini({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="rounded-lg bg-surface-2/70 px-3 py-2">
       <div className="text-xs text-ink-3">{label}</div>
-      <div className="tabular mt-0.5 truncate text-sm font-medium text-ink">{value}</div>
+      <div className="tabular mt-0.5 break-words text-sm font-medium text-ink">{value}</div>
     </div>
-  )
-}
-
-function ActionDialog({
-  action,
-  meta,
-  loading,
-  onClose,
-  onSubmit,
-}: {
-  action: ActionName
-  meta: WorkflowMeta
-  loading: boolean
-  onClose: () => void
-  onSubmit: (note: string, code?: string) => void
-}) {
-  const spec = meta.actions[action]
-  const codes = Object.entries(meta.resolution_codes).filter(([k]) => action !== 'dismiss' || meta.dismiss_codes.includes(k))
-  const [code, setCode] = useState(spec.needs_resolution ? codes[0][0] : '')
-  const [note, setNote] = useState('')
-  const valid = note.trim().length > 0
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={spec.label}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant={action === 'dismiss' ? 'danger' : 'primary'} disabled={!valid} loading={loading} onClick={() => onSubmit(note, code || undefined)}>
-            {spec.label}
-          </Button>
-        </>
-      }
-    >
-      {spec.needs_resolution && (
-        <Field label="Resolution">
-          <Select label="Resolution" value={code} onChange={setCode} options={codes.map(([k, v]) => ({ value: k, label: v }))} className="w-full" />
-        </Field>
-      )}
-      <Field
-        label="Note"
-        hint={action === 'propose' ? 'Explain the evidence. An approver other than you will review it.' : 'Recorded permanently in the audit trail.'}
-      >
-        <Textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} data-autofocus placeholder="What did you find?" />
-      </Field>
-    </Dialog>
   )
 }
 
@@ -407,7 +370,7 @@ function Evidence({ c }: { c: CaseDetail }) {
             { key: 'voucher', header: 'Voucher', cell: (p) => <span className="tabular">{p.voucher_number ?? '-'}</span> },
             { key: 'date', header: 'Check date', cell: (p) => date(p.check_date) },
             { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular">{p.contract_number}</span>) },
-            { key: 'dept', header: 'Department', cell: (p) => <span className="text-ink-2">{p.department_name ?? '-'}</span> },
+            { key: 'dept', header: 'Department', wrap: true, cell: (p) => <span className="text-ink-2">{p.department_name ?? '-'}</span> },
             { key: 'amount', header: 'Amount', align: 'right', cell: (p) => money(p.amount, 'USD') },
           ]}
         />
@@ -421,7 +384,7 @@ function Evidence({ c }: { c: CaseDetail }) {
         title={`Evidence: invoice ${inv.invoice_id}`}
         actions={inv.vendor_id && <Link to={`/vendors/${inv.vendor_id}`} className="text-xs font-medium text-accent-ink hover:underline">Vendor 360 →</Link>}
       >
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <KeyValue
             items={[
               ['Vendor', inv.vendor_name],

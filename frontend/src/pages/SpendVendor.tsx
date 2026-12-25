@@ -1,9 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { BarList, ChartCard, ColumnChart } from '../components/charts'
-import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, SeverityBadge, Skeleton, StatTile, StatusBadge } from '../components/ui'
+import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RowLink, SeverityBadge, Skeleton, StatTile, StatusBadge } from '../components/ui'
 import { api } from '../lib/api'
 import { date, money, month, num } from '../lib/format'
 import type { Finding, Page, PublicPayment } from '../lib/types'
@@ -27,7 +27,6 @@ interface Profile {
 
 export function SpendVendorPage() {
   const { key = '' } = useParams()
-  const navigate = useNavigate()
   const [page, setPage] = useState(1)
   const { data: v, error } = useQuery({ queryKey: ['spend', 'vendor', key], queryFn: () => api.get<Profile>(`/spend/vendors/${encodeURIComponent(key)}`) })
   const { data: payments } = useQuery({
@@ -52,7 +51,7 @@ export function SpendVendorPage() {
         <StatTile label="Direct vouchers" value={money(v.direct_voucher_spend ?? 0, 'USD', { compact: true })} hint="Non-contract spend" />
         <StatTile label="Audit findings" value={num(v.findings.length)} tone={v.findings.some((f) => f.severity === 'HIGH') ? 'critical' : 'default'} />
       </div>
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartCard
           className="xl:col-span-2"
           title="Monthly payments"
@@ -68,13 +67,13 @@ export function SpendVendorPage() {
           <DataTable<Finding>
             rows={v.findings}
             rowKey={(f) => f.finding_key}
-            onRowClick={(f) => f.case_id && navigate(`/cases/${f.case_id}`)}
+            rowTarget={(f) => (f.case_id ? { to: `/cases/${f.case_id}` } : undefined)}
             columns={[
               { key: 'rule', header: 'Rule', cell: (f) => <Badge>{f.rule_id}</Badge> },
               { key: 'reason', header: 'Reason', wrap: true, cell: (f) => <span className="line-clamp-2 max-w-2xl text-ink-2">{f.reason}</span> },
               { key: 'sev', header: 'Severity', cell: (f) => <SeverityBadge severity={f.severity} /> },
               { key: 'exp', header: 'Value at issue', align: 'right', cell: (f) => money(f.exposure, 'USD') },
-              { key: 'case', header: 'Case', cell: (f) => (f.case_status ? <StatusBadge status={f.case_status} /> : <span className="text-xs text-ink-3">Not queued</span>) },
+              { key: 'case', header: 'Case', cell: (f) => (f.case_status ? <RowLink to={`/cases/${f.case_id}`}><StatusBadge status={f.case_status} /></RowLink> : <span className="text-xs text-ink-3">Not queued</span>) },
             ]}
           />
         </Card>
@@ -92,7 +91,7 @@ export function SpendVendorPage() {
             { key: 'amount', header: 'Amount', align: 'right', cell: (p) => money(p.amount, 'USD') },
           ]}
         />
-        {payments && <Pagination page={page} pageSize={payments.page_size} total={payments.total} onPage={setPage} />}
+        {payments && <Pagination page={page} data={payments} onPage={setPage} />}
       </Card>
     </>
   )
