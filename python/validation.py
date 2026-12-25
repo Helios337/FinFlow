@@ -89,69 +89,80 @@ def run_controls(frames):
             )
         )
 
-    # C3 invoice <= PO amount
-    pomap = {r["po_id"]: r for r in po.to_dict("records")}
-    for _, r in vi[vi["po_id"].notna()].iterrows():
-        p = pomap.get(r["po_id"])
-        if p is not None and float(r["total_amount"]) > float(p["total_amount"]) * 1.001:
-            vio.append(
-                _violation(
-                    "C3",
-                    "vendor_invoice",
-                    r["invoice_id"],
-                    "MEDIUM",
-                    "Invoice total exceeds linked PO amount.",
-                )
+    # C3 invoice <= PO amount (last matching PO wins, as in the original map)
+    po_totals = po.drop_duplicates("po_id", keep="last").set_index("po_id")["total_amount"]
+    po_amount = vi["po_id"].map(po_totals)
+    over_po = vi["po_id"].notna() & (
+        vi["total_amount"].astype(float) > po_amount.astype(float) * 1.001
+    )
+    for invoice_id in vi.loc[over_po, "invoice_id"]:
+        vio.append(
+            _violation(
+                "C3",
+                "vendor_invoice",
+                invoice_id,
+                "MEDIUM",
+                "Invoice total exceeds linked PO amount.",
             )
+        )
 
     # C4 payment <= invoice outstanding
-    invmap = {r["invoice_id"]: r for r in vi.to_dict("records")}
-    for _, r in pay.iterrows():
-        invr = invmap.get(r["invoice_id"])
-        if invr is not None and float(r["amount"]) > float(invr["total_amount"]) * 1.001:
-            vio.append(
-                _violation(
-                    "C4", "payment", r["payment_id"], "MEDIUM", "Payment exceeds invoice total."
-                )
-            )
+    invoices = vi.drop_duplicates("invoice_id", keep="last").set_index("invoice_id")
+    invoice_amount = pay["invoice_id"].map(invoices["total_amount"])
+    over_invoice = pay["amount"].astype(float) > invoice_amount.astype(float) * 1.001
+    for payment_id in pay.loc[over_invoice, "payment_id"]:
+        vio.append(
+            _violation("C4", "payment", payment_id, "MEDIUM", "Payment exceeds invoice total.")
+        )
 
     # C5 inventory reconciliation (net movements up to snapshot date)
     cum = _build_inventory_cumsum(mov)
-    inv = inv.copy()
-    inv["snapshot_date"] = pd.to_datetime(inv["snapshot_date"]).dt.date
-    for _, r in inv.iterrows():
-        net = _lookup(cum, r["warehouse_id"], r["product_id"], r["snapshot_date"])
-        if net is not None and abs(net - int(r["quantity"])) > max(1, 0.01 * abs(net)):
+    snapshots = inv[
+        ["warehouse_id", "product_id", "snapshot_date", "inventory_id", "quantity"]
+    ].copy()
+    snapshots["snapshot_date"] = pd.to_datetime(snapshots["snapshot_date"]).dt.date
+    # Lookup is logarithmic; only check snapshot rows, without Series allocation.
+    for wh, prod, day, inventory_id, quantity in snapshots.itertuples(index=False, name=None):
+        net = _lookup(cum, wh, prod, day)
+        if net is not None and abs(net - int(quantity)) > max(1, 0.01 * abs(net)):
             vio.append(
                 _violation(
                     "C5",
                     "inventory",
-                    r["inventory_id"],
+                    inventory_id,
                     "HIGH",
-                    f"Snapshot qty {int(r['quantity'])} != computed {net}.",
+                    f"Snapshot qty {int(quantity)} != computed {net}.",
                 )
             )
 
     # C6 timing difference (payment far past terms)
     vi_date = {r["invoice_id"]: r for r in vi.to_dict("records")}
-    for _, r in pay.iterrows():
-        invr = vi_date.get(r["invoice_id"])
-        if invr is None:
-            continue
-        v = vmap.get(invr["vendor_id"])
-        terms = int(v["payment_terms_days"]) if v else 30
-        pdate = pd.to_datetime(r["payment_date"]).date()
-        idate = pd.to_datetime(invr["invoice_date"]).date()
-        if (pdate - idate).days > terms + 30:
-            vio.append(
-                _violation(
-                    "C6",
-                    "payment",
-                    r["payment_id"],
-                    "MEDIUM",
-                    f"Payment {(pdate - idate).days}d after invoice (terms {terms}).",
-                )
+    linked = pay.loc[pay["invoice_id"].isin(invoices.index)]
+    vendor_ids = linked["invoice_id"].map(invoices["vendor_id"])
+    terms_lookup = (
+        frames["vendors"]
+        .drop_duplicates("vendor_id", keep="last")
+        .set_index("vendor_id")["payment_terms_days"]
+    )
+    terms = vendor_ids.map(terms_lookup).where(vendor_ids.isin(terms_lookup.index), 30).astype(int)
+    payment_dates = pd.to_datetime(linked["payment_date"], format="mixed").dt.normalize()
+    invoice_dates = pd.to_datetime(
+        linked["invoice_id"].map(invoices["invoice_date"]), format="mixed"
+    ).dt.normalize()
+    days = (payment_dates - invoice_dates).dt.days
+    late = days > terms + 30
+    for payment_id, elapsed, term in zip(
+        linked.loc[late, "payment_id"], days[late], terms[late], strict=True
+    ):
+        vio.append(
+            _violation(
+                "C6",
+                "payment",
+                payment_id,
+                "MEDIUM",
+                f"Payment {int(elapsed)}d after invoice (terms {term}).",
             )
+        )
 
     # C7 wrong vendor mapping (bank counterparty != vendor)
     pref_map = {r["bank_reference"]: r["invoice_id"] for r in pay.to_dict("records")}
@@ -197,32 +208,47 @@ def run_controls(frames):
 
 
 def _build_inventory_cumsum(mov):
-    rows = []
-    for _, m in mov.iterrows():
-        q = int(m["quantity"])
-        mtype = m["movement_type"]
-        dt = pd.to_datetime(m["movement_date"]).date().toordinal()
-        if mtype in ("Purchase", "Return"):
-            rows.append((m["destination_warehouse"], m["product_id"], dt, q))
-        elif mtype == "Sale":
-            rows.append((m["source_warehouse"], m["product_id"], dt, -q))
-        elif mtype == "Transfer":
-            rows.append((m["source_warehouse"], m["product_id"], dt, -q))
-            rows.append((m["destination_warehouse"], m["product_id"], dt, q))
-        elif mtype == "Adjustment":
-            rows.append((m["source_warehouse"], m["product_id"], dt, q))
-    df = pd.DataFrame(rows, columns=["wh", "prod", "ord", "qty"])
-    df = df.groupby(["wh", "prod", "ord"])["qty"].sum().reset_index()
-    cum = {}
-    for (wh, prod), g in df.groupby(["wh", "prod"]):
-        g = g.sort_values("ord")
-        running = 0
-        series = []
-        for _, r in g.iterrows():
-            running += int(r["qty"])
-            series.append((int(r["ord"]), running))
-        cum[(wh, prod)] = series
-    return cum
+    # Split movements into signed source and destination legs. Transfers
+    # intentionally appear in both; unknown types contribute neither.
+    base = mov[
+        [
+            "product_id",
+            "movement_date",
+            "quantity",
+            "movement_type",
+            "source_warehouse",
+            "destination_warehouse",
+        ]
+    ].reset_index(drop=True)
+    base["qty"] = base["quantity"].astype(int)
+    base["ord"] = pd.to_datetime(base["movement_date"], format="mixed").dt.date.map(
+        lambda day: day.toordinal()
+    )
+    source = base.loc[
+        base["movement_type"].isin(["Sale", "Transfer", "Adjustment"]),
+        ["source_warehouse", "product_id", "ord", "qty"],
+    ].copy()
+    source.loc[base.loc[source.index, "movement_type"].isin(["Sale", "Transfer"]), "qty"] *= -1
+    destination = base.loc[
+        base["movement_type"].isin(["Purchase", "Return", "Transfer"]),
+        ["destination_warehouse", "product_id", "ord", "qty"],
+    ]
+    legs = pd.concat(
+        [
+            source.rename(columns={"source_warehouse": "wh"}),
+            destination.rename(columns={"destination_warehouse": "wh"}),
+        ],
+        ignore_index=True,
+    ).rename(columns={"product_id": "prod"})
+    daily = legs.groupby(["wh", "prod", "ord"], sort=True)["qty"].sum().reset_index()
+    daily["running"] = daily.groupby(["wh", "prod"], sort=False)["qty"].cumsum()
+    return {
+        key: [
+            (int(day), int(qty))
+            for day, qty in group[["ord", "running"]].itertuples(index=False, name=None)
+        ]
+        for key, group in daily.groupby(["wh", "prod"], sort=False)
+    }
 
 
 def _lookup(cum, wh, prod, d):
