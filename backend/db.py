@@ -3,9 +3,10 @@
 Two engines, two privilege levels:
   app_engine  financeops_app - SELECT everywhere, writes only to the workflow
               tables (exception_cases, case_events). Used by the API.
-  ro_engine   financeops_ro  - SELECT only. Used by the AI copilot, so a
-              generated query can never modify data even if it slips past
-              the SQL guardrails.
+  ro_engine   financeops_ro  - SELECT only, on the copilot's allowlisted
+              tables. Used by the AI copilot, so a generated query can never
+              modify data or read other tables even if it slips past the SQL
+              guardrails.
 Pipeline writes go through the admin role in python/ (never the API).
 """
 

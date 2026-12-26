@@ -45,7 +45,7 @@ City of Chicago Payments API          Synthetic ERP generator (Faker, seeded)
 |---|---|---|
 | admin (`POSTGRES_USER`) | Pipeline | Owns the schema, loads and rebuilds data |
 | `financeops_app` | API | SELECT on everything; INSERT and UPDATE on `exception_cases`; INSERT only on `case_events` |
-| `financeops_ro` | AI copilot | SELECT only |
+| `financeops_ro` | AI copilot | SELECT only, on the tables listed in `sql/readonly_role.sql` |
 
 The audit trail is append-only because the API role was never granted UPDATE or DELETE on `case_events`, not because of application code.
 Integration tests assert this against a real database.

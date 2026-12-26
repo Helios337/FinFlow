@@ -1,7 +1,7 @@
 """AI Finance Operations Copilot.
 
 Pipeline: question -> LLM -> SQL -> validate -> execute (read-only) -> explain.
-Guardrails: only SELECT; table/column allowlist; no INSERT/UPDATE/DELETE/DDL.
+Guardrails: only SELECT; table allowlist; no INSERT/UPDATE/DELETE/DDL.
 Falls back to a rule-based stub when no API key is configured.
 """
 
@@ -11,7 +11,10 @@ import os
 import re
 
 import httpx
+import sqlglot
 from sqlalchemy import text
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
 
 from .. import db
 from ..services import ledger
@@ -42,10 +45,13 @@ The ERP ledger tables are synthetic and in INR; view v_vendor_invoices_inr adds 
 Return a single PostgreSQL SELECT statement only, with no commentary.
 """
 
+# The last three run SQL passed as a string, which the table allowlist cannot see.
 FORBIDDEN = re.compile(
-    r"\b(insert|update|delete|drop|alter|truncate|create|grant|merge|exec|execute|pg_sleep|sleep)\b",
+    r"\b(insert|update|delete|drop|alter|truncate|create|grant|merge|exec|execute|pg_sleep|sleep"
+    r"|\w+_to_xml\w*|ts_stat|ts_rewrite)\b",
     re.I,
 )
+# Keep in step with the grants in sql/readonly_role.sql (an integration test compares them).
 ALLOWED_TABLES = {
     "vendors",
     "vendor_invoices",
@@ -96,18 +102,26 @@ def validate_sql(sql: str) -> tuple[bool, str]:
     # second statement past the allowlist.
     if ";" in s:
         return False, "Only a single statement is permitted."
-    # Require a FROM clause so statement-less function calls such as
+    try:
+        tree = sqlglot.parse_one(s, read="postgres")
+    except SqlglotError:
+        return False, "Query could not be parsed."
+    # Every table reference anywhere in the query: joins, subqueries, set operations.
+    tables = list(tree.find_all(exp.Table))
+    # Require a table so statement-less function calls such as
     # `SELECT pg_sleep(10)` cannot be executed against the database.
-    if not re.search(r"\bfrom\b", s, re.I):
+    if not tables:
         return False, "Query must reference a table (FROM clause required)."
-    # Table allowlist. Match unquoted identifiers, then double-quoted
-    # ones too: a quoted name (FROM "secret") would otherwise evade
-    # the unquoted-only pattern and bypass the allowlist.
-    found = set(m.lower() for m in re.findall(r"from\s+([a-z_][a-z0-9_]*)", s, re.I))
-    found |= set(m.lower() for m in re.findall(r"join\s+([a-z_][a-z0-9_]*)", s, re.I))
-    for m in re.finditer(r'''\b(?:from|join)\s+"([^"]+)"''', s, re.I):
-        found.add(m.group(1).split(".")[-1].lower())
-    bad = found - ALLOWED_TABLES
+    bad = set()
+    for table in tables:
+        # PostgreSQL folds unquoted names to lower case and keeps quoted ones as written.
+        parts = [p.name if p.args.get("quoted") else p.name.lower() for p in table.parts]
+        if parts[:1] == ["public"]:
+            parts = parts[1:]
+        # CTE names are refused too: exempting them would let a CTE called
+        # app_users hide a reference to the real table elsewhere in the query.
+        if len(parts) != 1 or parts[0] not in ALLOWED_TABLES:
+            bad.add(".".join(parts) or "table function")
     if bad:
         return False, f"Table(s) not allowed: {', '.join(sorted(bad))}"
     return True, ""

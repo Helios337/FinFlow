@@ -92,6 +92,7 @@ On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install), becaus
   Never edit a migration that is already merged.
 - The history of a case (`case_events`) is append-only.
 - The copilot stays read-only.
+- A table the copilot may read must be added to both `ALLOWED_TABLES` in `backend/ai/copilot.py` and `sql/readonly_role.sql`.
 - Values from users are always passed to SQL as bound parameters, never pasted into the query.
 - Findings explain themselves: every rule gives a plain-language reason.
 
