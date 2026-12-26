@@ -1,44 +1,82 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   Bot,
   Building2,
+  FileSearch,
   GitCompareArrows,
   Inbox,
   LayoutDashboard,
-  Landmark,
   Menu,
   Moon,
-  ShieldAlert,
+  Plus,
   Sun,
   X,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router'
 import { api } from '../lib/api'
 import { useSession } from '../lib/session-context'
-import type { CaseStats } from '../lib/types'
+import type { CaseStats, Overview } from '../lib/types'
 import { cn } from '../lib/cn'
+import { AnalyzePage } from '../pages/Analyze'
+import { ErrorState, Skeleton } from './ui'
 
 const NAV = [
-  { group: 'Workspace', items: [
+  { group: 'Results', items: [
     { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
     { to: '/cases', label: 'Exception cases', icon: Inbox, badge: 'mine' as const },
-  ] },
-  { group: 'City of Chicago · real data', items: [
-    { to: '/spend', label: 'Spend audit', icon: Landmark },
-  ] },
-  { group: 'ERP ledger · synthetic', items: [
+    { to: '/spend', label: 'Spend audit', icon: FileSearch },
     { to: '/reconciliation', label: 'Reconciliation', icon: GitCompareArrows },
-    { to: '/controls', label: 'Controls & anomalies', icon: ShieldAlert },
     { to: '/vendors', label: 'Vendors', icon: Building2 },
+    { to: '/copilot', label: 'AI copilot', icon: Bot },
   ] },
-  { group: 'Assist', items: [{ to: '/copilot', label: 'AI copilot', icon: Bot }] },
+  { group: 'Data', items: [{ to: '/analyze', label: 'Analyze new data', icon: Plus }] },
 ]
 
 const ROLE_LABEL = { analyst: 'Analyst', approver: 'Approver', admin: 'Admin' }
 
+/** Until the user has analyzed something, every address leads to the input. */
 export function Layout() {
-  const { user, users, switchUser, theme, toggleTheme } = useSession()
+  const { user } = useSession()
+  const { data, error } = useQuery({
+    queryKey: ['overview', user?.id],
+    queryFn: () => api.get<Overview>('/overview'),
+    // Switching the acting user must not take the page away while this reloads.
+    placeholderData: keepPreviousData,
+  })
+  if (data && (data.spend.payments > 0 || data.reconciliation.length > 0)) return <AppShell />
+  return (
+    <PlainShell>
+      {data ? <AnalyzePage replaces={false} /> : error ? <ErrorState error={error} /> : <Skeleton className="h-96" />}
+    </PlainShell>
+  )
+}
+
+/** The frame of the pages that stand before or outside the results. */
+export function PlainShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="h-full overflow-y-auto">
+      <header className="mx-auto flex max-w-4xl items-center justify-between px-4 pt-5 sm:px-6">
+        <Brand />
+        <ThemeToggle />
+      </header>
+      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">{children}</main>
+    </div>
+  )
+}
+
+function ThemeToggle({ className }: { className?: string }) {
+  const { theme, toggleTheme } = useSession()
+  return (
+    <button onClick={toggleTheme} className={cn('flex items-center gap-2 rounded-md px-1 py-1.5 text-sm text-ink-2 hover:text-ink', className)}>
+      {theme === 'dark' ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
+      {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+    </button>
+  )
+}
+
+function AppShell() {
+  const { user, users, switchUser } = useSession()
   const { data: stats } = useQuery({
     queryKey: ['cases', 'stats', user?.id],
     queryFn: () => api.get<CaseStats>('/cases/stats'),
@@ -159,15 +197,9 @@ export function Layout() {
             ))}
           </select>
           <p className="mt-1.5 px-1 text-xs leading-snug text-ink-3">
-            Demo identity for role checks. Not authentication.
+            Switch person to approve what someone else proposed.
           </p>
-          <button
-            onClick={toggleTheme}
-            className="mt-2 flex w-full items-center gap-2 rounded-md px-1 py-1.5 text-sm text-ink-2 hover:text-ink"
-          >
-            {theme === 'dark' ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
-            {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-          </button>
+          <ThemeToggle className="mt-2 w-full" />
         </div>
       </aside>
       <main

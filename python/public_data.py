@@ -124,14 +124,14 @@ def read_frames(sample: bool = False) -> pd.DataFrame:
 
 
 def load(df: pd.DataFrame) -> int:
-    """Replace public_payments with df using COPY (fast for ~250K rows)."""
+    """Replace the pipeline's payments with df using COPY (fast for ~250K rows)."""
     # NaN must reach COPY as NULL, not as the string "nan".
     rows = df.astype(object).where(df.notna(), None)
     engine = get_engine()
     raw = engine.raw_connection()
     try:
         with raw.cursor() as cur:
-            cur.execute("TRUNCATE public_payments")
+            cur.execute("DELETE FROM public_payments WHERE workspace_id = current_workspace()")
             with cur.copy(f"COPY public_payments ({', '.join(COLUMNS)}) FROM STDIN") as copy:
                 for row in rows.itertuples(index=False, name=None):
                     copy.write_row(row)

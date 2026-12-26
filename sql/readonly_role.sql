@@ -53,5 +53,6 @@ GRANT SELECT ON
     v_reconciliation_summary,
     public_payments,
     audit_findings,
+    reconciled_invoices,
     exception_cases
 TO financeops_ro;

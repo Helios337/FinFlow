@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { AlarmClock, ArrowRight } from 'lucide-react'
+import { AlarmClock, ArrowRight, CircleCheck } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { BarList, ChartCard, ColumnChart } from '../components/charts'
-import { Card, ErrorState, PageHeader, SeverityBadge, Skeleton, SourceBadge, StatTile, StatusBadge, Tiles } from '../components/ui'
+import { Card, ErrorState, PageHeader, SeverityBadge, Skeleton, StatTile, StatusBadge, Tiles } from '../components/ui'
 import { api } from '../lib/api'
-import { duration, money, month, num, pct, relative, SOURCE_LABEL } from '../lib/format'
+import { count, duration, money, month, num, reconLabel, relative } from '../lib/format'
 import { useSession } from '../lib/session-context'
-import type { Case, CaseSource, Overview, Page, User } from '../lib/types'
+import type { Case, Overview, Page, ReconciliationSummary, User } from '../lib/types'
 
 const OPEN = ['open', 'in_review', 'pending_approval'] as const
 
@@ -34,30 +34,17 @@ export function OverviewPage() {
   if (error) return <ErrorState error={error} />
   if (isLoading || !data) return <OverviewSkeleton />
 
-  const { cases, spend, ledger } = data
+  const { cases, reconciliation, spend } = data
   const openTotal = (cases.by_status.open ?? 0) + (cases.by_status.in_review ?? 0) + (cases.by_status.pending_approval ?? 0)
-
-  const bySource = Object.entries(
-    cases.open_by_source.reduce<Record<string, { count: number; high: number; amount: number; currency: string }>>(
-      (acc, r) => {
-        const e = (acc[r.source] ??= { count: 0, high: 0, amount: 0, currency: r.currency })
-        e.count += r.count
-        e.amount += r.amount
-        if (r.severity === 'HIGH') e.high += r.count
-        return acc
-      },
-      {},
-    ),
-  ).sort((a, b) => b[1].count - a[1].count)
-  const maxSource = Math.max(1, ...bySource.map(([, v]) => v.count))
 
   return (
     <>
       <PageHeader
         title="Overview"
-        description="Suspicious payments, and where each one stands in review."
+        description="What FinFlow found, and where each case stands in review."
       />
-      <Headline spend={spend} />
+      {spend.payments > 0 && <Headline spend={spend} />}
+      {reconciliation.length > 0 && <InvoiceSummary summary={reconciliation} />}
 
       <Tiles className="grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <StatTile to="/cases" label="Open cases" value={num(openTotal)} hint={`${num(cases.unassigned)} unassigned`} />
@@ -67,95 +54,97 @@ export function OverviewPage() {
         <StatTile label="Closed in 30 days" value={num(cases.closed_30d)} tone="good" hint={(cases.avg_hours_to_close ?? 0) >= 1 ? `${duration(cases.avg_hours_to_close!)} average to close` : 'Resolved or dismissed'} />
       </Tiles>
 
-      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <NextUp className="xl:col-span-2" slice={nextUp(user, cases)} userId={user?.id} />
-        <Card title="Open cases by source" subtitle="Ledger amounts in INR at the latest FX rate">
-          <ul className="-mx-2">
-            {bySource.map(([source, v]) => (
-              <li key={source}>
-                <button
-                  onClick={() => navigate(`/cases?source=${source}`)}
-                  className="block w-full rounded-md px-2 py-2.5 text-left transition-colors hover:bg-surface-2"
-                >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-medium text-ink">{SOURCE_LABEL[source as CaseSource]}</span>
-                    <span className="tabular text-sm font-semibold text-ink">{num(v.count)}</span>
-                  </div>
-                  {/* Dark part: high severity. Light part: everything else. */}
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-sm bg-surface-2">
-                    <div className="flex h-full overflow-hidden rounded-sm bg-ink/25" style={{ width: `${Math.max(1.5, (v.count / maxSource) * 100)}%` }}>
-                      <div className="h-full bg-ink/75" style={{ width: `${(v.high / v.count) * 100}%` }} />
-                    </div>
-                  </div>
-                  <div className="tabular mt-1.5 text-xs text-ink-3">
-                    {num(v.high)} high severity · {money(v.amount, v.currency, { compact: true })} under review
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </div>
-
-      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <ChartCard
-          className="xl:col-span-2"
-          title="City of Chicago vendor payments"
-          subtitle={`${num(spend.payments)} payments to ${num(spend.vendors, { compact: true })} vendors, USD. Placeholder amounts excluded.`}
-          chart={
-            <ColumnChart
-              data={spend.monthly}
-              xKey="month"
-              series={[{ key: 'amount', label: 'Spend', color: 'var(--color-series-1)' }]}
-              formatValue={(v) => money(v, 'USD', { compact: true })}
-              formatAxis={(v) => money(v, 'USD', { compact: true })}
-              formatLabel={month}
-            />
-          }
-          table={{ headers: ['Month', 'Spend', 'Payments'], rows: spend.monthly.map((m) => [month(m.month), money(m.amount, 'USD'), num(m.payments)]) }}
-        />
-        <Card
-          title="Spend-audit findings by rule"
-          subtitle={`${num(spend.total_findings)} findings, ${money(spend.duplicate_exposure, 'USD', { compact: true })} potential duplicate recovery`}
+      {Object.keys(cases.by_status).length > 0 && <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <NextUp className={spend.total_findings > 0 ? 'xl:col-span-2' : 'xl:col-span-3'} slice={nextUp(user, cases)} userId={user?.id} />
+        {spend.total_findings > 0 && <Card
+          title="Findings by rule"
+          subtitle={`${count(spend.total_findings, 'finding')}. Select a rule to see why.`}
         >
           <BarList
-            items={spend.findings.map((f) => ({ key: f.rule_id, label: `${f.rule_id} ${f.rule_name}`, value: f.exposure, sub: `${num(f.count)} findings, ${num(f.high)} high` }))}
+            items={spend.findings.map((f) => ({ key: f.rule_id, label: f.rule_name, value: f.exposure, sub: `${count(f.count, 'finding')}, ${num(f.high)} high` }))}
             formatValue={(v) => money(v, 'USD', { compact: true })}
             onSelect={(rule) => navigate(`/spend?tab=findings&rule_id=${rule}`)}
           />
-        </Card>
-      </div>
+        </Card>}
+      </div>}
 
-      <section className="mt-6">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[0.9375rem] font-semibold text-ink">ERP ledger health</h2>
-          <span className="text-[0.8125rem] text-ink-3">Synthetic medical-device ledger, INR</span>
-        </div>
-        <Tiles className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-          <StatTile to="/reconciliation" label="Three-way match rate" value={pct(ledger.match_rate_pct)} />
-          <StatTile label="Outstanding payables" value={money(ledger.total_payables_inr, 'INR', { compact: true })} />
-          <StatTile label="Outstanding receivables" value={money(ledger.total_receivables_inr, 'INR', { compact: true })} />
-          <StatTile label="Open invoices" value={num(ledger.outstanding_invoices)} />
-          <StatTile to="/controls" label="Control violations" value={num(ledger.control_violations)} />
-          <StatTile to="/controls?tab=anomalies" label="Anomalies" value={num(ledger.anomalies)} />
-        </Tiles>
-      </section>
+      {spend.payments > 0 && <ChartCard
+        className="mt-6"
+        title="Payments by month"
+        subtitle={`${count(spend.payments, 'payment')} to ${count(spend.vendors, 'vendor')}, USD. Placeholder amounts excluded.`}
+        chart={
+          <ColumnChart
+            data={spend.monthly}
+            xKey="month"
+            series={[{ key: 'amount', label: 'Spend', color: 'var(--color-series-1)' }]}
+            formatValue={(v) => money(v, 'USD', { compact: true })}
+            formatAxis={(v) => money(v, 'USD', { compact: true })}
+            formatLabel={month}
+          />
+        }
+        table={{ headers: ['Month', 'Spend', 'Payments'], rows: spend.monthly.map((m) => [month(m.month), money(m.amount, 'USD'), num(m.payments)]) }}
+      />}
     </>
+  )
+}
+
+/** What reconciling the invoices found, one link per status that needs a look. */
+function InvoiceSummary({ summary }: { summary: ReconciliationSummary }) {
+  const total = summary.reduce((a, s) => a + s.count, 0)
+  const matched = summary.find((s) => s.status === 'MATCHED')?.count ?? 0
+  const others = summary.filter((s) => s.status !== 'MATCHED')
+  return (
+    <Card
+      className="mb-6"
+      title="Invoices"
+      subtitle={`${num(matched)} of ${count(total, 'invoice')} match their payments and the bank.`}
+      actions={
+        <Link to="/reconciliation" className="inline-flex shrink-0 items-center gap-1 text-[0.8125rem] font-medium text-accent-ink hover:underline">
+          Open the list <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      }
+    >
+      {others.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {others.map((s) => (
+            <li key={s.status}>
+              <Link to={`/reconciliation?status=${s.status}`} className="flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-sm text-ink-2 transition-colors hover:bg-surface-2">
+                {reconLabel(s.status)} <span className="tabular font-semibold text-ink">{num(s.count)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
 
 const DUPLICATE_RULES = ['SA1', 'SA2']
 
-/** The result FinFlow exists to produce, next to the two rules that add up to it. */
+/** The answer to "is anything wrong?", next to the rules behind it. */
 function Headline({ spend }: { spend: Overview['spend'] }) {
-  const parts = spend.findings.filter((f) => DUPLICATE_RULES.includes(f.rule_id))
+  const checked = `${count(spend.payments, 'payment')} worth ${money(spend.total_spend, 'USD', { compact: true })}`
+  if (spend.total_findings === 0)
+    return (
+      <section className="mb-6 flex items-start gap-3 rounded-lg border border-line bg-surface p-6">
+        <CircleCheck className="mt-0.5 size-5 shrink-0 text-good-ink" aria-hidden />
+        <div>
+          <h2 className="font-semibold text-ink">No problems found</h2>
+          <p className="mt-1 text-sm text-ink-2">FinFlow checked {checked}. No payment matched a rule.</p>
+        </div>
+      </section>
+    )
+  const duplicates = spend.duplicate_exposure > 0
+  const parts = duplicates ? spend.findings.filter((f) => DUPLICATE_RULES.includes(f.rule_id)) : spend.findings
   return (
-    <section className="mb-6 grid grid-cols-1 gap-x-10 gap-y-6 rounded-lg bg-brand p-6 text-white sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-center">
+    <section className="mb-6 grid grid-cols-1 gap-x-10 gap-y-6 rounded-lg bg-brand p-6 text-white sm:p-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] xl:items-center">
       <div>
-        <h2 className="text-[0.9375rem] font-medium">Potential duplicate payments</h2>
-        <div className="title mt-1 text-6xl leading-none sm:text-7xl">{money(spend.duplicate_exposure, 'USD', { compact: true })}</div>
+        <h2 className="text-[0.9375rem] font-medium">{duplicates ? 'Potential duplicate payments' : 'Findings to check'}</h2>
+        <div className="title mt-1 text-6xl leading-none sm:text-7xl">
+          {duplicates ? money(spend.duplicate_exposure, 'USD', { compact: true }) : num(spend.total_findings)}
+        </div>
         <p className="mt-4 max-w-xl text-[0.9375rem] leading-relaxed text-white/90">
-          Found in {num(spend.payments)} real City of Chicago payments worth {money(spend.total_spend, 'USD', { compact: true })}. These are leads to check, not confirmed overpayments.
+          Found in {checked}. These are leads to check, not confirmed {duplicates ? 'overpayments' : 'problems'}.
         </p>
       </div>
       <ul className="space-y-2">
@@ -167,9 +156,9 @@ function Headline({ spend }: { spend: Overview['spend'] }) {
             >
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{f.rule_name}</span>
-                <span className="block text-[0.8125rem] text-white/90">Review {num(f.count)} findings</span>
+                <span className="block text-[0.8125rem] text-white/90">Review {count(f.count, 'finding')}</span>
               </span>
-              {/* Whole dollars, so the two visibly add up to the total. */}
+              {/* Whole dollars, so the parts visibly add up to the total. */}
               <span className="text-lg font-semibold">${num(Math.round(f.exposure))}</span>
               <ArrowRight className="size-4 shrink-0" aria-hidden />
             </Link>
@@ -223,11 +212,10 @@ function NextUp({
                 <span className="max-sm:hidden"><SeverityBadge severity={c.severity} /></span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-ink" title={c.title}>{c.title}</span>
+                  <span className="mt-0.5 block truncate text-[0.8125rem] text-ink-2" title={c.description ?? undefined}>{c.description}</span>
                   <span className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-3">
                     <span className="sm:hidden"><SeverityBadge severity={c.severity} /></span>
                     <span className="tabular whitespace-nowrap">{c.case_number}</span>
-                    <span aria-hidden className="max-sm:hidden">·</span>
-                    <span className="max-sm:hidden"><SourceBadge source={c.source} /></span>
                     {slice.view !== 'approval' && (
                       <>
                         <span aria-hidden className="max-sm:hidden">·</span>

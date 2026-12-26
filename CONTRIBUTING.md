@@ -24,7 +24,7 @@ docker compose up --build
 ```
 
 The dashboard is at http://localhost:8080.
-The first start also builds the data, so give it a few minutes.
+It starts empty: open the example payments from the link above the input, copy them and paste them in.
 
 To change code, install Python 3.11, Node.js 22 and Docker, the same versions CI uses.
 Fork the repository, clone your fork, then run:
@@ -39,7 +39,8 @@ make db
 make pipeline
 ```
 
-`make pipeline` creates the data that the app and the tests read, so run it before the tests.
+`make pipeline` creates the tables and the files that the tests read, so run it before the tests.
+The app itself starts empty and needs only `make migrate`.
 It works offline and is safe to run again.
 
 Then start the API and the dashboard in two terminals, with the virtual environment active in the first:
@@ -53,7 +54,7 @@ make web
 ```
 
 Open http://localhost:5173.
-You do not need an OpenAI key: without one, the copilot answers a set of built-in questions.
+You do not need an AI key: without one, the copilot answers a set of built-in questions.
 
 On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install), because these commands need `make` and a Unix shell.
 

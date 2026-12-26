@@ -1,4 +1,4 @@
-# Render Blueprint: the public FinFlow demo on the free plan.
+# Render Blueprint: the public FinFlow app on the free plan.
 # In Render, choose New > Blueprint and connect this repository.
 # The database is inside the image, so there is nothing else to create or fill in.
 services:

@@ -37,7 +37,7 @@ import { ApiError, api } from '../lib/api'
 import { STATUS_LABEL, date, dateTime, money, relative, reconLabel, titleCase } from '../lib/format'
 import { useWorkflow } from '../lib/hooks'
 import { useSession } from '../lib/session-context'
-import type { ActionName, CaseDetail, CaseEvent, PublicPayment, User, WorkflowMeta } from '../lib/types'
+import type { ActionName, CaseDetail, CaseEvent, PublicPayment, ReconciledInvoice, User, WorkflowMeta } from '../lib/types'
 
 const ACTION_ICON: Record<ActionName, ReactNode> = {
   start: <PlayCircle className="size-4" />,
@@ -312,7 +312,7 @@ function Timeline({ events, users, meta }: { events: CaseEvent[]; users: User[];
         let text: ReactNode
         if (e.event_type === 'created') {
           icon = <Zap className="size-3.5" />
-          text = <>Case opened by the <b className="font-medium">FinFlow pipeline</b></>
+          text = <>Case opened by <b className="font-medium">FinFlow</b></>
         } else if (e.event_type === 'assigned') {
           icon = <UserRound className="size-3.5" />
           const to = e.payload?.assignee_id
@@ -322,7 +322,7 @@ function Timeline({ events, users, meta }: { events: CaseEvent[]; users: User[];
           text = <><b className="font-medium">{e.actor_name}</b> commented</>
         } else if (e.actor_id === null) {
           icon = <Zap className="size-3.5" />
-          text = <>Closed automatically by the <b className="font-medium">FinFlow pipeline</b></>
+          text = <>Closed automatically by <b className="font-medium">FinFlow</b></>
         } else {
           icon = e.to_status === 'resolved' ? <CheckCircle2 className="size-3.5" /> : e.to_status === 'dismissed' ? <XCircle className="size-3.5" /> : <CircleDot className="size-3.5" />
           const code = e.payload?.resolution_code as string | undefined
@@ -361,7 +361,6 @@ function Evidence({ c }: { c: CaseDetail }) {
     return (
       <Card
         title="Evidence: payments in this finding"
-        subtitle="City of Chicago Payments open dataset"
         actions={<Link to={`/spend/vendors/${encodeURIComponent(f.vendor_key)}`} className="shrink-0 text-[0.8125rem] font-medium text-accent-ink hover:underline">Vendor profile</Link>}
         bodyClassName="p-0"
       >
@@ -371,11 +370,49 @@ function Evidence({ c }: { c: CaseDetail }) {
           columns={[
             { key: 'voucher', header: 'Voucher', cell: (p) => <span className="tabular">{p.voucher_number ?? '-'}</span> },
             { key: 'date', header: 'Check date', cell: (p) => date(p.check_date) },
-            { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular">{p.contract_number}</span>) },
+            { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular">{p.contract_number ?? '-'}</span>) },
             { key: 'dept', header: 'Department', wrap: true, cell: (p) => <span className="text-ink-2">{p.department_name ?? '-'}</span> },
             { key: 'amount', header: 'Amount', align: 'right', cell: (p) => money(p.amount, 'USD') },
           ]}
         />
+      </Card>
+    )
+  }
+  if (c.source === 'reconciliation' && ctx.invoice) {
+    const inv: ReconciledInvoice = ctx.invoice
+    return (
+      <Card
+        title={`Evidence: invoice ${inv.invoice_id}`}
+        actions={<Link to={`/reconciliation?vendor=${encodeURIComponent(inv.vendor_key)}`} className="shrink-0 text-[0.8125rem] font-medium text-accent-ink hover:underline">Invoices of this vendor</Link>}
+        bodyClassName="p-0"
+      >
+        <div className="px-5 pb-5">
+          <KeyValue
+            items={[
+              ['Vendor', inv.vendor_name],
+              ['Invoice date', date(inv.invoice_date)],
+              ['Due date', inv.due_date ? date(inv.due_date) : '-'],
+              ['Total', money(inv.total_amount, inv.currency)],
+            ]}
+          />
+        </div>
+        {inv.payments.length ? (
+          <DataTable
+            // By position: a payment that is listed twice has the same id twice.
+            rowKey={(p) => p.position}
+            rows={inv.payments.map((p, position) => ({ ...p, position }))}
+            columns={[
+              { key: 'id', header: 'Payment', wrap: false, cell: (p) => <span className="tabular">{p.payment_id}</span> },
+              { key: 'date', header: 'Paid on', cell: (p) => (p.payment_date ? date(p.payment_date) : '-') },
+              { key: 'ref', header: 'Bank reference', cell: (p) => <span className="tabular">{p.bank_reference ?? '-'}</span> },
+              { key: 'payee', header: 'Paid to', wrap: true, cell: (p) => p.bank_counterparty ?? '-' },
+              { key: 'amount', header: 'Recorded', align: 'right', cell: (p) => money(p.amount, p.currency) },
+              { key: 'bank', header: 'Left the bank', align: 'right', cell: (p) => (p.bank_amount === null ? 'Not found' : money(p.bank_amount, p.bank_currency!)) },
+            ]}
+          />
+        ) : (
+          <p className="border-t border-line px-5 py-4 text-sm text-ink-3">No payment names this invoice.</p>
+        )}
       </Card>
     )
   }

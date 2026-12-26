@@ -129,8 +129,42 @@ class CommentRequest(BaseModel):
     body: str = Field(min_length=1, max_length=5000)
 
 
+class AnalyzeRequest(BaseModel):
+    data: str = Field(description="Payments as CSV or tab-separated text, with a header row")
+
+
+class AnalyzeResult(BaseModel):
+    payments: int
+    findings: int
+
+
+class ReconcileRequest(BaseModel):
+    """Three tables, each as CSV or tab-separated text with a header row."""
+
+    invoices: str
+    payments: str
+    bank_transactions: str
+
+
+class ReconcileResult(BaseModel):
+    invoices: int
+    exceptions: int = Field(description="Invoices that are neither matched nor simply unpaid")
+    unknown_payments: int = Field(description="Payments that name none of the invoices")
+
+
+class AITurn(BaseModel):
+    question: str = Field(max_length=500)
+    answer: str = Field(max_length=4000)
+
+
 class AIQuestion(BaseModel):
     question: str = Field(min_length=3, max_length=500)
+    history: list[AITurn] = Field(default=[], max_length=6)
+
+
+class AIQuestionsLeft(BaseModel):
+    limit: int
+    left: int | None
 
 
 class AIAnswer(BaseModel):

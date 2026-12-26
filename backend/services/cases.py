@@ -162,7 +162,7 @@ def _context(case: dict) -> dict:
     if source == "spend_audit":
         return {"finding": spend.finding_detail(ref)}
     if source == "reconciliation":
-        return ledger.invoice_context(ref)
+        return {"invoice": ledger.reconciled_invoice(ref)}
     if source == "control":
         violation = db.fetch_one(
             "SELECT rule_id, entity_type, entity_id, severity, description, detected_at "

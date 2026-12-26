@@ -5,13 +5,21 @@
 Turn FinFlow from a batch analytics pipeline into a working finance-operations application.
 Analysts and approvers use a web dashboard to review findings produced from both the synthetic ERP ledger and a real public payments dataset, and drive each finding to closure through an audited exception workflow.
 
+## Input
+
+The dashboard starts empty and analyzes only what a visitor pastes or uploads: payments for the spend audit, or invoices, payments and bank transactions for the reconciliation.
+A link above each input opens a page with example data to copy; it never fills the input by itself.
+Each visitor's data is a separate workspace (see [architecture.md](architecture.md)).
+The reconciliation includes the checks of controls C1, C4, C6, C7 and C8.
+The other controls and the anomalies need a full ledger and run only in the command-line pipeline.
+
 ## Users
 
 - **Analyst** - triages exceptions, investigates, comments, proposes a resolution or dismisses a false positive.
 - **Approver** - approves or sends back proposed resolutions, reopens closed cases.
 - **Admin** - everything an approver can do, plus reassignment of any case.
 
-## Data sources
+## Data sources of the command-line pipeline
 
 1. **Synthetic ERP ledger (existing)** - deterministic medical-device company ledger in INR with injected errors.
    Produces reconciliation exceptions, control violations (C1-C8) and anomalies.
@@ -25,7 +33,7 @@ Vendor names are normalized into a `vendor_key` (upper case, punctuation and leg
 ## Real-data use case: AP spend audit
 
 Duplicate-payment recovery and spend auditing is a standard internal-audit activity.
-FinFlow runs the following explainable rules on the public payments and writes each hit to `audit_findings`:
+FinFlow runs the following explainable rules on the payments and writes each hit to `audit_findings`:
 
 | Rule | Name | Condition |
 |---|---|---|
@@ -90,7 +98,7 @@ open --start--> in_review --propose--> pending_approval --approve--> resolved
 
 SLA due dates follow severity: HIGH 3 days, MEDIUM 7 days, LOW 14 days (`config.CASE_SLA_DAYS`).
 
-Identity is a demo "acting as" user sent in the `X-User-Id` header and checked against `app_users`.
+Identity is an "acting as" user sent in the `X-User-Id` header and checked against `app_users`.
 This enforces roles in the API but is not authentication; real auth is out of scope.
 
 ## Database
@@ -99,7 +107,8 @@ This enforces roles in the API but is not authentication; real auth is out of sc
 - Versioned SQL migrations in `sql/migrations/NNN_name.sql`, tracked in `schema_migrations`, applied by `python/migrate.py`.
 - Three roles:
   - admin (pipeline): owns the schema and loads data.
-  - `financeops_app` (API): SELECT everywhere, INSERT and UPDATE only on `exception_cases`, INSERT only on `case_events`.
+  - `financeops_app` (API): SELECT everywhere, INSERT and UPDATE only on `exception_cases`, INSERT only on `public_payments`, `audit_findings`, `reconciled_invoices` and `case_events`.
+    Row-level security limits it, and the copilot role, to one workspace.
     The audit trail is append-only at the grant level.
   - `financeops_ro` (AI copilot): SELECT only.
 - `python/migrate.py` sets the non-admin role passwords from `POSTGRES_APP_PASSWORD` and `POSTGRES_RO_PASSWORD`.
@@ -108,20 +117,21 @@ This enforces roles in the API but is not authentication; real auth is out of sc
 
 All routes live under `/api`.
 List endpoints are paginated (`page`, `page_size` up to 200, response `{items, total, page, page_size}`) and support filters, free-text search and allowlisted sorting.
-Resources: overview KPIs, public spend summary, payments, findings and vendor profiles, ledger metrics, reconciliation, controls, anomalies, vendor 360, cases (list, detail, assign and transition for one or many, comment, stats), users and workflow metadata.
+Resources: analyze, reconcile, overview KPIs, spend summary, payments, findings and vendor profiles, ledger metrics, reconciliation, controls, anomalies, vendor 360, cases (list, detail, assign and transition for one or many, comment, stats), users and workflow metadata.
 Workflow rule violations return 403 (role or ownership), 409 (wrong state or stale version) or 422 (missing note or invalid code).
 
 ## Frontend
 
 React + TypeScript (Vite), Tailwind CSS, TanStack Query, React Router, Recharts.
-Pages: Overview, Cases (queue with actions on several cases, and detail with timeline and actions), Spend audit (real data), Reconciliation, Controls & anomalies, Vendors, AI copilot.
+Pages: Analyze (the input, and the only page until something has been analyzed), Example payments, Overview, Cases (queue with actions on several cases, and detail with timeline and actions), Spend audit, Reconciliation, Vendors, AI copilot.
+The Controls & anomalies and ledger vendor pages are in the code but not reachable.
 Light and dark themes; below 1024px the sidebar becomes a drawer.
 Every chart has a table view.
 
 ## Delivery
 
 - `python python/pipeline.py` runs every pipeline step in order and is safe to re-run.
-- `docker compose up --build` runs Postgres, the one-shot pipeline, the API and the web app (nginx serving the built SPA and proxying `/api`).
+- `docker compose up --build` runs Postgres, the one-shot migration, the API and the web app (nginx serving the built SPA and proxying `/api`).
 - CI: ruff lint and format check, the pipeline on the committed sample, pytest (unit and API integration against a Postgres service), frontend typecheck, lint, tests and build, and both container image builds.
 
 ## Out of scope

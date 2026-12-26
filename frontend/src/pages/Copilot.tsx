@@ -1,19 +1,25 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Bot, CornerDownRight, Send, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, PageHeader, Textarea } from '../components/ui'
 import { api } from '../lib/api'
-import type { AIAnswer } from '../lib/types'
+import type { AIAnswer, AIQuestionsLeft, AITurn } from '../lib/types'
 import { columnFormats, columnLabel, formatCell } from '../lib/result-format'
 
 const SUGGESTIONS = [
-  'Which vendors have the most duplicate payments in Chicago spend?',
-  'Show spend by department in Chicago',
+  'Which vendors have the most duplicate payments?',
+  'Top vendors by spend',
+  'Show spend by department',
+  'How many invoices are there by status?',
   'How many open cases are there by status?',
-  'Top vendors by outstanding payables',
-  'What is the reconciliation match rate?',
-  'Anomalies by type',
 ]
+
+/** The last answers of the model, so it understands a follow-up like "and last year?". */
+const recentTurns = (history: AIAnswer[]): AITurn[] =>
+  history
+    .filter((a) => a.mode === 'llm' && a.explanation)
+    .slice(-6)
+    .map((a) => ({ question: a.question, answer: a.explanation!.slice(0, 4000) }))
 
 function AnswerTable({ answer }: { answer: AIAnswer }) {
   const formats = columnFormats(answer.columns, answer.rows)
@@ -34,7 +40,7 @@ function AnswerTable({ answer }: { answer: AIAnswer }) {
           {answer.rows.map((r, j) => (
             <tr key={j} className="border-t border-line">
               {answer.columns.map((c) => (
-                <td key={c} className={`px-3 py-1.5 ${formats[c].numeric ? 'tabular whitespace-nowrap text-right' : ''}`}>
+                <td key={c} className={`px-3 py-1.5 ${formats[c].numeric ? 'tabular text-right' : ''} ${formatCell(r[c], formats[c]).length <= 24 ? 'whitespace-nowrap' : ''}`}>
                   {formatCell(r[c], formats[c])}
                 </td>
               ))}
@@ -46,20 +52,33 @@ function AnswerTable({ answer }: { answer: AIAnswer }) {
   )
 }
 
+function Question({ text }: { text: string }) {
+  return (
+    <div className="flex gap-3">
+      <span className="grid size-7 shrink-0 place-items-center rounded-md bg-surface-2 text-ink-3"><UserRound className="size-4" aria-hidden /></span>
+      <div className="min-w-0 break-words pt-1 text-sm font-medium text-ink">{text}</div>
+    </div>
+  )
+}
+
 export function CopilotPage() {
   const [history, setHistory] = useState<AIAnswer[]>([])
   const [question, setQuestion] = useState('')
   const end = useRef<HTMLDivElement>(null)
+  const questions = useQuery({ queryKey: ['ai-questions'], queryFn: () => api.get<AIQuestionsLeft>('/ai/questions') })
+  const left = questions.data?.left ?? null
+  const usedUp = left === 0
   const ask = useMutation({
-    mutationFn: (q: string) => api.post<AIAnswer>('/ai/ask', { question: q }),
+    mutationFn: (q: string) => api.post<AIAnswer>('/ai/ask', { question: q, history: recentTurns(history) }),
     onSuccess: (a) => setHistory((h) => [...h, a]),
+    onSettled: () => questions.refetch(),
   })
   useEffect(() => {
     // Block body: scrollIntoView may return a Promise, which React would treat as a cleanup.
     end.current?.scrollIntoView({ behavior: 'smooth' })
   }, [history.length, ask.isPending])
   const submit = (q: string) => {
-    if (q.trim().length < 3 || ask.isPending) return
+    if (q.trim().length < 3 || ask.isPending || usedUp) return
     ask.mutate(q.trim())
     setQuestion('')
   }
@@ -67,14 +86,14 @@ export function CopilotPage() {
     <>
       <PageHeader
         title="AI copilot"
-        description="Ask questions in plain English. Answers come from read-only SQL against the FinFlow database, so the copilot cannot change data and does not invent numbers."
+        description="Ask about the payments, invoices and cases you analyzed. It reads your data but cannot change it."
       />
       <Card bodyClassName="p-0">
         <div className="min-h-[420px] space-y-7 p-5 sm:p-6">
-          {history.length === 0 && !ask.isPending && (
+          {history.length === 0 && !ask.isPending && !usedUp && (
             <div className="max-w-2xl">
               <h2 className="text-[0.9375rem] font-semibold text-ink">Try one of these questions</h2>
-              <p className="mt-1 text-sm text-ink-3">Or type your own below. Each answer shows the query it ran.</p>
+              <p className="mt-1 text-sm text-ink-3">Or type your own below, in your own words.</p>
               <ul className="mt-4 border-t border-line">
                 {SUGGESTIONS.map((s) => (
                   <li key={s} className="border-b border-line">
@@ -89,41 +108,48 @@ export function CopilotPage() {
           )}
           {history.map((a, i) => (
             <div key={i} className="space-y-3">
-              <div className="flex gap-3">
-                <span className="grid size-7 shrink-0 place-items-center rounded-md bg-surface-2 text-ink-3"><UserRound className="size-4" aria-hidden /></span>
-                <div className="pt-1 text-sm font-medium text-ink">{a.question}</div>
-              </div>
+              <Question text={a.question} />
               <div className="flex gap-3">
                 <span className="grid size-7 shrink-0 place-items-center rounded-md bg-ink text-canvas"><Bot className="size-4" aria-hidden /></span>
                 <div className="min-w-0 flex-1 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Badge tone={a.mode === 'llm' ? 'accent' : 'neutral'}>{a.mode === 'llm' ? 'AI-generated SQL' : 'Built-in query'}</Badge>
-                    {a.error && <Badge tone="serious">{a.error.startsWith('Guardrail') ? 'Blocked by guardrail' : 'Fallback used'}</Badge>}
-                  </div>
-                  {a.explanation && <p className="text-sm text-ink">{a.explanation}</p>}
+                  <Badge tone={a.mode === 'llm' ? 'accent' : 'neutral'}>{a.mode === 'llm' ? 'AI answer' : 'Built-in answer'}</Badge>
                   {a.error && <p className="text-xs text-ink-3">{a.error}</p>}
-                  {a.sql && a.sql !== '<rule-based>' && <pre className="overflow-x-auto rounded-md bg-surface-2 p-3 text-xs leading-relaxed text-ink-2">{a.sql}</pre>}
+                  {a.explanation && <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed text-ink">{a.explanation}</p>}
                   {a.rows.length > 0 && <AnswerTable answer={a} />}
+                  {a.mode === 'llm' && a.sql && (
+                    <details className="text-xs text-ink-3">
+                      <summary className="w-fit cursor-pointer hover:text-ink">How this was looked up</summary>
+                      <pre className="mt-2 overflow-x-auto rounded-md bg-surface-2 p-3 leading-relaxed text-ink-2">{a.sql}</pre>
+                    </details>
+                  )}
                 </div>
               </div>
             </div>
           ))}
-          {ask.isPending && <div role="status" className="flex items-center gap-3 text-sm text-ink-3"><Bot className="size-4 animate-pulse" aria-hidden /> Querying the database...</div>}
-          {ask.error && <p className="text-sm text-critical-ink">{(ask.error as Error).message}</p>}
+          {(ask.isPending || ask.error) && <Question text={ask.variables ?? ''} />}
+          {ask.isPending && <div role="status" className="flex items-center gap-3 text-sm text-ink-3"><Bot className="size-4 animate-pulse" aria-hidden /> Reading your data...</div>}
+          {ask.error && !usedUp && <p className="text-sm text-critical-ink">{(ask.error as Error).message}</p>}
+          {usedUp && !ask.isPending && (
+            <p role="status" className="text-sm text-ink-2">You have used all {questions.data?.limit} of your questions. Your results stay available on the other pages.</p>
+          )}
           <div ref={end} />
         </div>
-        <form className="flex items-end gap-2 border-t border-line p-4" onSubmit={(e) => { e.preventDefault(); submit(question) }}>
+        {!usedUp && <form className="flex items-end gap-2 border-t border-line p-4" onSubmit={(e) => { e.preventDefault(); submit(question) }}>
           <Textarea
             rows={1}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(question) } }}
-            placeholder="Ask about spend, cases, reconciliation..."
+            placeholder="Ask about your data..."
             aria-label="Question"
             className="resize-none"
           />
           <Button type="submit" variant="primary" disabled={question.trim().length < 3} loading={ask.isPending}><Send className="size-4" aria-hidden /> Ask</Button>
-        </form>
+        </form>}
+        <div className="flex flex-col gap-x-6 gap-y-1 border-t border-line px-4 py-3 text-xs text-ink-3 sm:flex-row sm:justify-between">
+          <p>AI can make mistakes, so check important figures. Your question and the data needed to answer it are sent to the AI provider.</p>
+          {left !== null && !usedUp && <p className="shrink-0 font-medium text-ink-2">{left} of {questions.data?.limit} questions left</p>}
+        </div>
       </Card>
     </>
   )

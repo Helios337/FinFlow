@@ -31,18 +31,23 @@ only and are never used by business logic.
 duplicate_invoice, missing_payment, amount_mismatch (overpayment), currency_mismatch, timing_diff (120-180 days late), wrong_vendor_mapping, duplicate_bank, inventory_mismatch, unusual_txn.
 Rates are in `config.ERROR_RATES`.
 
-## Real public data (migration 001)
+## Payments and findings (migration 001)
+
+Migration 003 adds `workspace_id` to these two tables, `exception_cases` and `case_events`.
+Keys marked unique are unique within a workspace, and row-level security shows the API and the copilot one workspace at a time.
 
 | Table | Key columns | Notes |
 |---|---|---|
-| public_payments | payment_id (PK, Socrata row id), voucher_number, amount, check_date, department_name, contract_number, is_direct_voucher, vendor_name, vendor_key, currency, source, loaded_at | City of Chicago payments in USD. `vendor_key` is the normalized vendor name. `contract_number = 'DV'` marks a direct voucher (non-contract purchase), which never carries a department. Voucher numbers are not unique. |
+| public_payments | payment_id (PK with workspace_id), voucher_number, amount, check_date, department_name, contract_number, is_direct_voucher, vendor_name, vendor_key, currency, source, loaded_at | Payments in USD: submitted by a visitor, or City of Chicago data loaded by the pipeline (`payment_id` is then the Socrata row id). `vendor_key` is the normalized vendor name. `contract_number = 'DV'` marks a direct voucher (non-contract purchase), which never carries a department. Voucher numbers are not unique. |
 | audit_findings | finding_key (unique), rule_id, rule_name, severity, vendor_name, vendor_key, department_name, contract_number, exposure, currency, payment_count, payment_ids (text[]), first_date, last_date, reason, recommended_action, detected_at | Spend-audit output, rebuilt on every run. `finding_key` is the rule id plus a hash of the sorted payment ids, so it is stable across runs. |
+| reconciled_invoices | invoice_id (PK with workspace_id), vendor_name, vendor_key, invoice_date, due_date, currency, total_amount, status, amount_diff, notes, payments (jsonb) | Migrations 004 and 005. One row per invoice a visitor reconciled, in its own currency. `payments` holds the payments that name the invoice, each with what the bank paid out for its reference. The pipeline's results stay in `reconciliation_results`. |
+| ai_questions | workspace_id (PK), asked | Migration 006. How many questions a visitor has asked the AI copilot. Kept when new data is analyzed. |
 
 ## Exception workflow (migration 002)
 
 | Table | Key columns | Notes |
 |---|---|---|
-| app_users | id (PK), full_name, email (unique), role (analyst, approver, admin), active | Demo users for the "acting as" switcher |
+| app_users | id (PK), full_name, email (unique), role (analyst, approver, admin), active | Users of the "acting as" switcher |
 | exception_cases | id (PK), finding_key (unique), source (spend_audit, reconciliation, control, anomaly), source_ref, category, title, description, severity, amount, currency, entity_name, status, assignee_id, resolution_code, resolution_note, proposed_by, created_at, updated_at, due_at, resolved_at, version | One case per finding. `version` increments on every change (optimistic locking). Shown to users as `FF-` plus the zero-padded id. |
 | case_events | id (PK), case_id, actor_id (NULL for system events), event_type (created, assigned, transition, comment), action, from_status, to_status, comment, payload (jsonb), created_at | Append-only audit trail: the API role can insert but never update or delete. |
 | schema_migrations | version (PK), applied_at | Migration files already applied |

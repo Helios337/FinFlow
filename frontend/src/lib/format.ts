@@ -17,6 +17,11 @@ export function num(value: number | null | undefined, opts?: { compact?: boolean
   return opts?.compact ? compact.format(value) : integer.format(value)
 }
 
+/** "1 finding", "2 findings" */
+export function count(value: number, noun: string) {
+  return `${num(value)} ${noun}${value === 1 ? '' : 's'}`
+}
+
 export function pct(value: number | null | undefined, digits = 1) {
   if (value === null || value === undefined) return '-'
   return `${value.toFixed(digits)}%`
@@ -96,7 +101,13 @@ export const RECON_LABEL: Record<string, string> = {
   AMOUNT_MISMATCH: 'Overpaid',
   DUPLICATE: 'Duplicate',
   MISSING_BANK_TRANSACTION: 'No bank debit',
-  CURRENCY_MISMATCH: 'Currency mismatch',
+  CURRENCY_MISMATCH: 'Wrong currency',
+  WRONG_PAYEE: 'Wrong payee',
+  LATE_PAYMENT: 'Paid late',
+}
+
+export function reconTone(status: string) {
+  return status === 'MATCHED' ? 'good' : status === 'MISSING_PAYMENT' ? 'neutral' : 'serious'
 }
 
 export function reconLabel(status: string) {

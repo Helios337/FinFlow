@@ -156,21 +156,36 @@ export interface SpendSummary {
   top_vendors: { vendor_key: string; name: string; amount: number; payments: number }[]
 }
 
-export interface LedgerMetrics {
-  total_payables_inr: number
-  total_receivables_inr: number
-  outstanding_invoices: number
-  matched: number
-  mismatched: number
-  duplicates: number
-  anomalies: number
-  control_violations: number
-  match_rate_pct: number
+export type ReconciliationSummary = { status: string; count: number }[]
+
+export interface ReconciledInvoice {
+  invoice_id: string
+  vendor_name: string
+  vendor_key: string
+  invoice_date: string
+  due_date: string | null
+  currency: string
+  total_amount: number
+  status: string
+  amount_diff: number | null
+  notes: string | null
+  /** bank_amount is what the bank paid out for the reference, also for other invoices. */
+  payments: {
+    payment_id: string
+    payment_date: string | null
+    amount: number
+    currency: string
+    bank_reference: string | null
+    bank_amount: number | null
+    bank_currency: string | null
+    bank_counterparty?: string | null
+  }[]
+  case_id: number | null
 }
 
 export interface Overview {
   cases: CaseStats
-  ledger: LedgerMetrics
+  reconciliation: ReconciliationSummary
   spend: Pick<
     SpendSummary,
     | 'payments'
@@ -186,6 +201,17 @@ export interface Overview {
     | 'monthly'
     | 'loaded_at'
   >
+}
+
+export interface AITurn {
+  question: string
+  answer: string
+}
+
+export interface AIQuestionsLeft {
+  limit: number
+  /** Null when questions are not counted, because no AI model is connected. */
+  left: number | null
 }
 
 export interface AIAnswer {

@@ -13,7 +13,6 @@ import {
   RowLink,
   Select,
   SeverityBadge,
-  SourceBadge,
   StatusBadge,
   Tabs,
   Toolbar,
@@ -40,7 +39,7 @@ const VIEWS: Record<View, { label: string; status?: CaseStatus[]; assignee?: str
 export function CasesPage() {
   const { search: filters } = useLocation()
   const { user } = useSession()
-  const [f, setF] = useUrlState({ view: 'queue', source: '', severity: '', q: '', sort: '', page: '1' })
+  const [f, setF] = useUrlState({ view: 'queue', severity: '', q: '', sort: '', page: '1' })
   const [search, setSearch] = useDebouncedSearch(f.q, (q) => setF({ q }))
 
   const viewKey = f.view in VIEWS ? (f.view as View) : 'queue'
@@ -53,7 +52,6 @@ export function CasesPage() {
         status: view.status,
         assignee: view.assignee,
         overdue: view.overdue,
-        source: f.source,
         severity: f.severity,
         q: f.q,
         sort: f.sort,
@@ -97,8 +95,6 @@ export function CasesPage() {
           <RowLink {...target(c)} className="block truncate font-medium text-ink" title={c.title}>{c.title}</RowLink>
           <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-3">
             <span className="tabular">{c.case_number}</span>
-            <span aria-hidden>·</span>
-            <SourceBadge source={c.source} />
             <span aria-hidden>·</span>
             {/* Show the counterparty unless the title already names it. */}
             <span className="truncate">
@@ -144,18 +140,6 @@ export function CasesPage() {
         </div>
         <Toolbar>
           <SearchInput value={search} onChange={setSearch} placeholder="Search title, counterparty or FF-000123" />
-          <Select
-            label="Source"
-            value={f.source}
-            onChange={(v) => setF({ source: v })}
-            options={[
-              { value: '', label: 'All sources' },
-              { value: 'spend_audit', label: 'Spend audit (real)' },
-              { value: 'reconciliation', label: 'Reconciliation' },
-              { value: 'control', label: 'Control' },
-              { value: 'anomaly', label: 'Anomaly' },
-            ]}
-          />
           <Select
             label="Severity"
             value={f.severity}

@@ -1,0 +1,48 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { CopilotPage } from './Copilot'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it('sends earlier AI answers with a follow-up question, but no built-in ones', async () => {
+  const sent: { question: string; history: unknown }[] = []
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/ai/questions') return new Response(JSON.stringify({ limit: 15, left: null }))
+    const body = JSON.parse(init.body as string)
+    sent.push(body)
+    const mode = body.question === 'First' ? 'rule_based' : 'llm'
+    return new Response(JSON.stringify({ question: body.question, sql: null, columns: [], rows: [], explanation: `Answer to ${body.question}`, error: null, mode }))
+  })
+  render(<QueryClientProvider client={new QueryClient()}><CopilotPage /></QueryClientProvider>)
+  for (const question of ['First', 'Second', 'Third']) {
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: question } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    // The question stays on screen while the answer is on its way.
+    await screen.findByText(question)
+    await screen.findByText(`Answer to ${question}`)
+  }
+  expect(sent.map((s) => s.history)).toEqual([[], [], [{ question: 'Second', answer: 'Answer to Second' }]])
+})
+
+it('counts down the questions and closes the box after the last one', async () => {
+  let left = 1
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url === '/api/ai/questions') return new Response(JSON.stringify({ limit: 15, left }))
+    left = 0
+    return new Response(JSON.stringify({ question: 'Last one', sql: null, columns: [], rows: [], explanation: 'The answer', error: null, mode: 'llm' }))
+  })
+  render(<QueryClientProvider client={new QueryClient()}><CopilotPage /></QueryClientProvider>)
+  await screen.findByText('1 of 15 questions left')
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Last one' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await screen.findByText(/You have used all 15 of your questions/)
+  // The last answer stays readable.
+  expect(screen.getByText('The answer')).toBeTruthy()
+  expect(screen.queryByRole('textbox')).toBeNull()
+})

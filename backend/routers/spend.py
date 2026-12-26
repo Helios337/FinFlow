@@ -9,7 +9,7 @@ from ..pagination import PageParams, page_params
 from ..schemas import Severity
 from ..services import spend
 
-router = APIRouter(prefix="/spend", tags=["spend audit (real data)"])
+router = APIRouter(prefix="/spend", tags=["spend audit"])
 
 
 @router.get("/summary")

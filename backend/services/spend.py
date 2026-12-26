@@ -1,4 +1,4 @@
-"""Real public payments (City of Chicago, USD) and spend-audit findings."""
+"""The payments being analyzed (USD) and their spend-audit findings."""
 
 from __future__ import annotations
 
@@ -181,7 +181,7 @@ def vendor_profile(vendor_key: str) -> dict | None:
         {"k": vendor_key},
     )
     profile["departments"] = db.fetch_all(
-        "SELECT COALESCE(department_name, 'Direct voucher (no department)') AS name, "
+        "SELECT COALESCE(department_name, 'No department') AS name, "
         "SUM(amount) AS amount, COUNT(*) AS payments FROM public_payments "
         "WHERE vendor_key = :k GROUP BY 1 ORDER BY amount DESC LIMIT 8",
         {"k": vendor_key},

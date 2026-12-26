@@ -83,5 +83,6 @@ describe('query result formatting', () => {
     expect(formatCell(4500000, f.exposure)).toBe('4,500,000.00')
     expect(formatCell(18, f.n)).toBe('18')
     expect(formatCell(null, f.n)).toBe('-')
+    expect(formatCell('LATE_PAYMENT', f.vendor)).toBe('Paid late')
   })
 })

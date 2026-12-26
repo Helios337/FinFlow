@@ -92,6 +92,7 @@ def test_guardrail_blocks_quoted_and_multi_statement():
         "SELECT * FROM (WITH x AS (SELECT * FROM app_users) SELECT * FROM x) q",
         # functions are not tables, and some run SQL held in a string
         "SELECT * FROM generate_series(1, 3)",
+        "SELECT set_config('app.workspace', 'x', false) FROM vendors",
         "SELECT query_to_xml('SELECT * FROM app_users', true, true, '') FROM vendors",
         # FROM inside a function call is not a FROM clause
         "SELECT EXTRACT(YEAR FROM now())",

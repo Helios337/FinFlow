@@ -15,6 +15,7 @@ import hashlib
 import config as C
 import numpy as np
 import pandas as pd
+from sqlalchemy import text
 
 RULES = {
     "SA1": "Exact duplicate payment",
@@ -252,12 +253,19 @@ def unmatched_reversals(df: pd.DataFrame, cfg: dict) -> list[dict]:
     neg["abs_amount"] = -neg["amount"]
     pos = df[df["amount"] > 0][["vendor_key", "amount", "check_date"]]
     pos = pos.rename(columns={"amount": "abs_amount", "check_date": "orig_date"})
-    m = neg.merge(pos, on=["vendor_key", "abs_amount"], how="left")
-    lookback = pd.Timedelta(days=cfg["reversal_lookback_days"])
-    m["ok"] = (m["orig_date"] <= m["check_date"]) & (m["orig_date"] >= m["check_date"] - lookback)
-    matched = m.groupby("payment_id")["ok"].any()
+    # Only the latest earlier payment matters. A plain merge would pair every
+    # reversal with every payment, which a repetitive file turns into millions of rows.
+    m = pd.merge_asof(
+        neg.sort_values("check_date"),
+        pos.sort_values("orig_date"),
+        left_on="check_date",
+        right_on="orig_date",
+        by=["vendor_key", "abs_amount"],
+        tolerance=pd.Timedelta(days=cfg["reversal_lookback_days"]),
+    )
+    unmatched = set(m.loc[m["orig_date"].isna(), "payment_id"])
     out = []
-    for _, row in neg[neg["payment_id"].map(matched).eq(False)].iterrows():
+    for _, row in neg[neg["payment_id"].isin(unmatched)].iterrows():
         g = row.to_frame().T
         out.append(
             _finding(
@@ -311,24 +319,27 @@ def audit(df: pd.DataFrame, cfg: dict | None = None) -> pd.DataFrame:
     return out.drop_duplicates("finding_key").reset_index(drop=True)
 
 
-def persist(findings: pd.DataFrame) -> int:
-    """Replace audit_findings. Cases keep their own copy of the context, so a
-    re-run never loses workflow state."""
-    from db import get_engine
-    from sqlalchemy import text
+def insert(conn, table: str, df: pd.DataFrame) -> None:
+    """Add every row of df to a table whose columns have the same names."""
+    if df.empty:
+        return
+    conn.execute(
+        text(
+            f"INSERT INTO {table} ({', '.join(df.columns)}) "
+            f"VALUES ({', '.join(':' + c for c in df.columns)})"
+        ),
+        df.astype(object).where(df.notna(), None).to_dict("records"),
+    )
 
-    engine = get_engine()
-    with engine.begin() as conn:
-        conn.execute(text("TRUNCATE audit_findings RESTART IDENTITY"))
-        if not findings.empty:
-            rows = findings.astype(object).where(findings.notna(), None).to_dict("records")
-            conn.execute(
-                text(
-                    f"INSERT INTO audit_findings ({', '.join(FINDING_COLUMNS)}) VALUES "
-                    f"({', '.join(':' + c for c in FINDING_COLUMNS)})"
-                ),
-                rows,
-            )
+
+def persist(findings: pd.DataFrame) -> int:
+    """Replace the pipeline's findings. Cases keep their own copy of the context,
+    so a re-run never loses workflow state."""
+    from db import get_engine
+
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM audit_findings WHERE workspace_id = current_workspace()"))
+        insert(conn, "audit_findings", findings)
     return len(findings)
 
 
