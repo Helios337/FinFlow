@@ -11,6 +11,9 @@ FinFlow finds problems in payment data and gives a finance team one place to res
 It audits **227,033 real City of Chicago vendor payments** for duplicate and suspicious payments, reconciles a synthetic ERP ledger invoice-to-payment-to-bank, and evaluates financial controls.
 Every finding becomes a case that analysts investigate and approvers sign off, with segregation of duties and an append-only audit trail.
 
+**[Open the live demo](https://finflow-pwsl.onrender.com)** - it uses a sample of 7,876 payments, so its totals are smaller than the full audit below.
+It sleeps when nobody is using it, so the first load can take about a minute.
+
 ## What it does
 
 - **Spend audit on real public data** - six explainable rules (SA1-SA6) over the City of Chicago Payments open dataset flag exact and near-duplicate payments, split purchases, vendor outliers, unmatched reversals and placeholder amounts.
