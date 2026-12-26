@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 
 from sqlalchemy import text
@@ -83,8 +84,9 @@ def list_cases(
         where.add("c.status IN ('open','in_review','pending_approval') AND c.due_at < now()")
     if q and q.strip():
         term = q.strip()
-        if term.upper().startswith("FF-") and term[3:].isdigit():
-            where.add("c.id = :case_id", case_id=int(term[3:]))
+        # 18 digits always fit a BIGINT; anything else is searched for as text.
+        if case_number := re.fullmatch(r"FF-([0-9]{1,18})", term, re.I):
+            where.add("c.id = :case_id", case_id=int(case_number[1]))
         else:
             where.search(["c.title", "c.entity_name", "c.source_ref", "c.category"], term)
     order = order_clause(sort, CASE_SORT, f"{SEVERITY_RANK} DESC, c.amount DESC NULLS LAST")

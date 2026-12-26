@@ -77,6 +77,8 @@ def list_cases(
             status_code=422,
             detail="Invalid assignee filter. Use 'me', 'unassigned', or a numeric user ID.",
         )
+    if assignee == "me" and actor is None:
+        raise HTTPException(401, "Select a user (X-User-Id header) to list your own cases.")
     return cases.list_cases(
         page,
         status=status,
