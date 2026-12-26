@@ -11,7 +11,13 @@ _engine = None
 def get_engine():
     global _engine
     if _engine is None:
-        _engine = create_engine(C.DB_URL, future=True, pool_pre_ping=True)
+        _engine = create_engine(
+            C.DB_URL,
+            future=True,
+            pool_pre_ping=True,
+            # Keeps the pipeline's rows apart from those of the visitors.
+            connect_args={"options": "-c app.workspace=pipeline"},
+        )
     return _engine
 
 

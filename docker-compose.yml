@@ -1,5 +1,5 @@
 # Full stack:   docker compose up --build    -> dashboard on http://localhost:8080
-# Database only: docker compose up -d postgres (for running the pipeline/API locally)
+# Database only: docker compose up -d postgres (for running the API locally)
 x-db-env: &db-env
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
@@ -27,14 +27,12 @@ services:
       timeout: 5s
       retries: 10
 
-  # One-shot: builds the ledger, loads Chicago payments, opens cases.
-  # FINFLOW_PUBLIC=full fetches the complete dataset instead of the sample.
-  pipeline:
+  # One-shot: creates or updates the tables. The app starts without any data.
+  migrate:
     build: .
-    command: ["sh", "-c", "python python/pipeline.py --public ${FINFLOW_PUBLIC:-sample} --seed-demo"]
+    command: ["python", "python/migrate.py"]
     environment:
       <<: *db-env
-      FINFLOW_PUBLIC_YEARS: ${FINFLOW_PUBLIC_YEARS:-2025,2026}
     depends_on:
       postgres:
         condition: service_healthy
@@ -45,6 +43,8 @@ services:
     environment:
       <<: *db-env
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
@@ -56,7 +56,7 @@ services:
       timeout: 3s
       retries: 5
     depends_on:
-      pipeline:
+      migrate:
         condition: service_completed_successfully
 
   web:

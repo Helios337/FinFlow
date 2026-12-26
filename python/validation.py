@@ -150,7 +150,7 @@ def run_controls(frames):
         linked["invoice_id"].map(invoices["invoice_date"]), format="mixed"
     ).dt.normalize()
     days = (payment_dates - invoice_dates).dt.days
-    late = days > terms + 30
+    late = days > terms + C.LATE_PAYMENT_DAYS
     for payment_id, elapsed, term in zip(
         linked.loc[late, "payment_id"], days[late], terms[late], strict=True
     ):

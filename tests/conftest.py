@@ -18,6 +18,13 @@ from validation import load_frames as vload  # noqa: E402
 from validation import run_controls  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def no_ai_key(monkeypatch):
+    """Tests never call a real AI provider, even when .env holds a key."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
 @pytest.fixture(scope="session")
 def raw():
     return {

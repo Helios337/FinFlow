@@ -1,7 +1,7 @@
 # FinFlow developer commands. Run `make help` for the list.
 PY ?= python
 
-.PHONY: help db pipeline pipeline-full api web test lint format check stack
+.PHONY: help db migrate pipeline pipeline-full api web test lint format check stack
 
 help:  ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -9,11 +9,14 @@ help:  ## Show this help
 db:  ## Start PostgreSQL only (host port 5433)
 	docker compose up -d postgres
 
-pipeline:  ## Ledger + offline Chicago sample + cases + demo activity
-	$(PY) python/pipeline.py --public sample --seed-demo
+migrate:  ## Create or update the tables; all the app needs
+	$(PY) python/migrate.py
+
+pipeline:  ## Synthetic ledger + offline Chicago sample; the tests read these files
+	$(PY) python/pipeline.py --public sample
 
 pipeline-full:  ## Same, with the full Chicago download (network, ~30s)
-	$(PY) python/pipeline.py --public full --seed-demo
+	$(PY) python/pipeline.py --public full
 
 api:  ## API with reload on http://localhost:8000
 	uvicorn backend.main:app --reload --port 8000

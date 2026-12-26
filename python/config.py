@@ -71,6 +71,7 @@ INVENTORY_MONTHS = ["2024-01-01", "2024-04-01", "2024-07-01", "2024-10-01", "202
 # Tolerance for amount matching
 AMOUNT_TOLERANCE = 0.005  # 0.5%
 DATE_WINDOW_DAYS = 5
+LATE_PAYMENT_DAYS = 30  # paid this long after the due date is a finding, not a delay
 
 DB_HOST = os.getenv("POSTGRES_HOST", "localhost")
 DB_PORT = os.getenv("POSTGRES_PORT", "5433")

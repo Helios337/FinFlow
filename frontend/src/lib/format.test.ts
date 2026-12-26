@@ -48,6 +48,7 @@ describe('labels', () => {
   })
   it('uses business labels for reconciliation codes', () => {
     expect(reconLabel('MISSING_BANK_TRANSACTION')).toBe('No bank debit')
+    expect(reconLabel('BANK_UNDERPAID')).toBe('Bank paid less')
     expect(reconLabel('SOMETHING_NEW')).toBe('Something New')
   })
 })
@@ -83,5 +84,6 @@ describe('query result formatting', () => {
     expect(formatCell(4500000, f.exposure)).toBe('4,500,000.00')
     expect(formatCell(18, f.n)).toBe('18')
     expect(formatCell(null, f.n)).toBe('-')
+    expect(formatCell('LATE_PAYMENT', f.vendor)).toBe('Paid late')
   })
 })

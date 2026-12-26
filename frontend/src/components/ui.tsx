@@ -283,7 +283,7 @@ export function Select({
   )
 }
 
-export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function Textarea(props: React.ComponentProps<'textarea'>) {
   return (
     <textarea
       {...props}
@@ -299,9 +299,11 @@ export function Tabs<T extends string>({
   value,
   onChange,
   tabs,
+  disabled,
 }: {
   value: T
   onChange: (v: T) => void
+  disabled?: boolean
   tabs: { value: T; label: string; count?: number }[]
 }) {
   return (
@@ -312,9 +314,10 @@ export function Tabs<T extends string>({
           key={t.value}
           role="tab"
           aria-selected={value === t.value}
+          disabled={disabled}
           onClick={() => onChange(t.value)}
           className={cn(
-            '-mb-px flex shrink-0 items-baseline gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-sm transition-colors',
+            '-mb-px flex shrink-0 items-baseline gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-sm transition-colors disabled:pointer-events-none',
             value === t.value ? 'border-ink font-medium text-ink' : 'border-transparent text-ink-3 hover:text-ink',
           )}
         >

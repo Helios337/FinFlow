@@ -1,4 +1,5 @@
 /** Formatting for ad-hoc query results (column names and values are not known in advance). */
+import { RECON_LABEL } from './format'
 
 const UNIT_SUFFIX: Record<string, string> = { usd: 'USD', inr: 'INR', pct: '%' }
 
@@ -31,5 +32,5 @@ export function formatCell(v: unknown, f: ColumnFormat) {
   if (typeof v === 'number') {
     return v.toLocaleString('en-US', { minimumFractionDigits: f.decimals, maximumFractionDigits: f.decimals })
   }
-  return String(v)
+  return RECON_LABEL[String(v)] ?? String(v)
 }

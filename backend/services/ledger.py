@@ -1,9 +1,11 @@
-"""Synthetic ERP ledger (INR): reconciliation, controls, anomalies, vendors."""
+"""Reconciliation of a visitor's invoices, and the synthetic ERP ledger (INR): controls,
+anomalies, vendors."""
 
 from __future__ import annotations
 
 from .. import db
 from ..pagination import PageParams, Where, order_clause, paginate
+from . import spend
 
 # Outstanding payable amount (INR) for a vendor invoice, given its
 # reconciliation status. MATCHED / overpaid (AMOUNT_MISMATCH) -> 0;
@@ -59,36 +61,46 @@ def metrics() -> dict:
 
 def reconciliation_summary() -> list[dict]:
     return db.fetch_all(
-        "SELECT r.status, COUNT(*) AS count, COALESCE(SUM(vi.total_inr), 0) AS amount_inr "
-        "FROM reconciliation_results r "
-        "LEFT JOIN v_vendor_invoices_inr vi ON vi.invoice_id = r.invoice_id "
-        "GROUP BY r.status ORDER BY count DESC"
+        "SELECT status, COUNT(*) AS count FROM reconciled_invoices "
+        "GROUP BY status ORDER BY count DESC, status"
     )
 
 
+RECON_COLUMNS = (
+    "r.invoice_id, r.vendor_name, r.vendor_key, r.invoice_date, r.due_date, r.currency, r.total_amount, "
+    "r.status, r.amount_diff, r.notes, r.payments"
+)
 RECON_SORT = {
     "invoice_id": "r.invoice_id",
-    "amount": "vi.total_inr",
+    "amount": "r.total_amount",
     "amount_diff": "ABS(r.amount_diff)",
-    "invoice_date": "vi.invoice_date",
-    "vendor": "v.vendor_name",
+    "invoice_date": "r.invoice_date",
+    "vendor": "r.vendor_name",
 }
 
 
-def list_reconciliation(page: PageParams, status=None, q=None, sort=None) -> dict:
+def list_reconciliation(page: PageParams, status=None, vendor_key=None, q=None, sort=None) -> dict:
     where = (
-        Where().eq("r.status", status).search(["r.invoice_id", "r.payment_id", "v.vendor_name"], q)
+        Where()
+        .eq("r.status", status)
+        .eq("r.vendor_key", vendor_key)
+        .search(["r.invoice_id", "r.vendor_name", "r.payments::text"], q)
     )
     return paginate(
-        "r.invoice_id, r.payment_id, r.bank_reference, r.status, r.confidence, r.amount_diff, "
-        "r.currency_match, r.notes, vi.vendor_id, v.vendor_name, vi.invoice_date, vi.due_date, "
-        "vi.currency, vi.total_amount, vi.total_inr",
-        "reconciliation_results r "
-        "LEFT JOIN v_vendor_invoices_inr vi ON vi.invoice_id = r.invoice_id "
-        "LEFT JOIN vendors v ON v.vendor_id = vi.vendor_id",
+        f"{RECON_COLUMNS}, c.id AS case_id",
+        "reconciled_invoices r LEFT JOIN exception_cases c "
+        "ON c.source = 'reconciliation' AND c.source_ref = r.invoice_id",
         where,
-        order_clause(sort, RECON_SORT, "r.invoice_id"),
+        # What needs attention comes first.
+        order_clause(sort, RECON_SORT, "r.status = 'MATCHED', r.status, r.invoice_id"),
         page,
+    )
+
+
+def reconciled_invoice(invoice_id: str) -> dict | None:
+    return db.fetch_one(
+        f"SELECT {RECON_COLUMNS} FROM reconciled_invoices r WHERE r.invoice_id = :id",
+        {"id": invoice_id},
     )
 
 
@@ -172,27 +184,52 @@ VENDOR_FROM = (
     f"  FROM {AP_JOIN_SQL} GROUP BY vi.vendor_id"
     ") s ON s.vendor_id = v.vendor_id"
 )
+# Everyone a visitor's payments and invoices name. The payments are in USD; invoices
+# keep their currencies, so what is still to pay is listed per currency.
+VISITOR_VENDORS = f"""(
+    SELECT vendor_key, COALESCE(i.name, p.name) AS vendor_name,
+           COALESCE(p.payments, 0) AS payments, p.paid,
+           COALESCE(i.invoices, 0) AS invoices, COALESCE(i.unpaid, '[]') AS unpaid,
+           COALESCE(i.problems, 0) + COALESCE(f.findings, 0) AS problems
+    FROM (
+        SELECT vendor_key, MIN(vendor_name) AS name, COUNT(*) AS payments,
+               SUM(amount) FILTER (WHERE {spend.CLEAN}) AS paid
+        FROM public_payments p GROUP BY vendor_key
+    ) p
+    FULL JOIN (
+        SELECT vendor_key, MIN(name) AS name, SUM(invoices)::int AS invoices,
+               SUM(problems)::int AS problems,
+               jsonb_agg(jsonb_build_object('currency', currency, 'amount', unpaid)
+                         ORDER BY currency) FILTER (WHERE unpaid > 0) AS unpaid
+        FROM (
+            SELECT vendor_key, currency, MIN(vendor_name) AS name, COUNT(*) AS invoices,
+                   COUNT(*) FILTER (WHERE status NOT IN ('MATCHED', 'MISSING_PAYMENT'))
+                       AS problems,
+                   SUM(CASE status WHEN 'MISSING_PAYMENT' THEN total_amount
+                                   WHEN 'PARTIAL_PAYMENT' THEN -amount_diff END) AS unpaid
+            FROM reconciled_invoices GROUP BY vendor_key, currency
+        ) c GROUP BY vendor_key
+    ) i USING (vendor_key)
+    LEFT JOIN (
+        SELECT vendor_key, COUNT(*) AS findings FROM audit_findings GROUP BY vendor_key
+    ) f USING (vendor_key)
+) v"""
 VENDOR_SORT = {
-    "vendor_name": "v.vendor_name",
-    "spend": "s.spend_inr",
-    "outstanding": "s.outstanding_inr",
-    "exceptions": "s.exception_count",
+    "vendor": "v.vendor_name",
+    "problems": "v.problems",
+    "invoices": "v.invoices",
+    "payments": "v.payments",
+    "paid": "v.paid",
 }
 
 
-def list_vendors(page: PageParams, q=None, category=None, sort=None) -> dict:
-    where = (
-        Where()
-        .eq("v.vendor_category", category, "category")
-        .search(["v.vendor_id", "v.vendor_name", "v.country"], q)
-    )
+def list_vendors(page: PageParams, q=None, sort=None) -> dict:
+    order = order_clause(sort, VENDOR_SORT, "v.problems DESC")
     return paginate(
-        "v.*, COALESCE(s.invoice_count,0) AS invoice_count, COALESCE(s.spend_inr,0) AS spend_inr, "
-        "COALESCE(s.outstanding_inr,0) AS outstanding_inr, "
-        "COALESCE(s.exception_count,0) AS exception_count",
-        VENDOR_FROM,
-        where,
-        order_clause(sort, VENDOR_SORT, "s.spend_inr DESC NULLS LAST"),
+        "v.*",
+        VISITOR_VENDORS,
+        Where().search(["v.vendor_name"], q),
+        f"{order}, v.vendor_name, v.vendor_key",
         page,
     )
 

@@ -8,7 +8,7 @@ from ..pagination import PageParams, page_params
 from ..schemas import Severity
 from ..services import ledger
 
-router = APIRouter(prefix="/ledger", tags=["ERP ledger (synthetic)"])
+router = APIRouter(prefix="/ledger", tags=["ledger"])
 
 
 @router.get("/metrics")
@@ -25,10 +25,11 @@ def reconciliation_summary():
 def reconciliation(
     page: Annotated[PageParams, Depends(page_params)],
     status: str | None = None,
+    vendor_key: str | None = None,
     q: str | None = None,
     sort: str | None = None,
 ):
-    return ledger.list_reconciliation(page, status, q, sort)
+    return ledger.list_reconciliation(page, status, vendor_key, q, sort)
 
 
 @router.get("/controls/summary")
@@ -66,10 +67,9 @@ def anomalies(
 def vendors(
     page: Annotated[PageParams, Depends(page_params)],
     q: str | None = None,
-    category: str | None = None,
     sort: str | None = None,
 ):
-    return ledger.list_vendors(page, q, category, sort)
+    return ledger.list_vendors(page, q, sort)
 
 
 @router.get("/vendors/{vendor_id}")

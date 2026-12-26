@@ -1,5 +1,5 @@
-# Public demo in one container: dashboard, API and a database filled at build time.
-# Every start begins from the same data, so visitors' changes never pile up.
+# The whole app in one container: dashboard, API and an empty database.
+# Every start begins empty, so what visitors analyze is never kept for long.
 FROM node:22-alpine AS web
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
@@ -31,9 +31,8 @@ RUN python3 -m venv /venv && pip install --no-cache-dir -r requirements.txt
 COPY python ./python
 COPY backend ./backend
 COPY sql ./sql
-COPY data/sample ./data/sample
 COPY deploy ./deploy
-RUN chown postgres:postgres /app /app/data
+RUN mkdir data && chown postgres:postgres /app /app/data
 USER postgres
 
 # The database listens inside the container only, so it needs no secrets.
@@ -41,9 +40,8 @@ RUN initdb --username=financeops --auth=trust --encoding=UTF8 --locale=C.UTF-8 >
     && printf "listen_addresses = '127.0.0.1'\nshared_buffers = 32MB\nmax_connections = 30\n" >> "$PGDATA/postgresql.conf" \
     && pg_ctl start -w -o "-c fsync=off" \
     && createdb -h 127.0.0.1 -U financeops financeops \
-    && python python/pipeline.py --public sample --seed-demo \
-    && pg_ctl stop -w -m fast \
-    && rm -rf data/raw data/processed
+    && python python/migrate.py \
+    && pg_ctl stop -w -m fast
 
 COPY --from=web /app/dist ./web
 

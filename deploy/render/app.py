@@ -1,6 +1,5 @@
 """The FinFlow API plus the built dashboard, served by one process."""
 
-from functools import cache
 from pathlib import Path
 
 from anyio import to_thread
@@ -9,14 +8,6 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from backend.main import app
-from backend.services import ledger, spend
-
-# The free plan has a tenth of a CPU. The demo's payments and ledger never change
-# after the image is built (only cases do), so total them once, before the first visit.
-spend.summary = cache(spend.summary)
-ledger.metrics = cache(ledger.metrics)
-spend.summary()
-ledger.metrics()
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 

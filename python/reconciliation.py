@@ -3,6 +3,7 @@
 Implements the strict status priority (mutually exclusive):
   DUPLICATE > CURRENCY_MISMATCH > AMOUNT_MISMATCH > MISSING_BANK_TRANSACTION
   > PARTIAL_PAYMENT > MATCHED   (and MISSING_PAYMENT when no payment exists)
+With controls, BANK_UNDERPAID > WRONG_PAYEE > LATE_PAYMENT come just before MATCHED.
 
 Reads from CSVs (or DataFrames) and writes reconciliation_results.
 """
@@ -10,9 +11,12 @@ Reads from CSVs (or DataFrames) and writes reconciliation_results.
 from __future__ import annotations
 
 import difflib
+from collections import defaultdict
+from itertools import pairwise
 
 import config as C
 import pandas as pd
+from public_data import normalize_vendor
 
 
 def load_frames():
@@ -25,146 +29,141 @@ def load_frames():
     }
 
 
-def _amount_diff(inv_total, pay_amount):
-    return round(float(pay_amount) - float(inv_total), 2)
+def _by(rows: list[dict], key: str) -> dict:
+    groups = defaultdict(list)
+    for row in rows:
+        if pd.notna(row[key]):
+            groups[row[key]].append(row)
+    return groups
 
 
-def reconcile(invoices, payments, bank, vendors=None):
-    results = []
-    pay_by_inv = payments.groupby("invoice_id")
-    bank_by_ref = bank.groupby("reference")
+def _duplicates(invoices: pd.DataFrame) -> dict:
+    """Invoice id -> id of an earlier invoice with the same vendor, amount and currency,
+    dated at most DATE_WINDOW_DAYS before. A monthly fee is therefore no duplicate."""
+    found = {}
+    rows = invoices.assign(day=pd.to_datetime(invoices["invoice_date"])).sort_values(
+        "day", kind="stable"
+    )
+    for _, same in rows.groupby(["vendor_id", "total_amount", "currency"], sort=False):
+        pairs = list(zip(same["invoice_id"], same["day"], strict=True))
+        for (first, day), (second, next_day) in pairwise(pairs):
+            if (next_day - day).days <= C.DATE_WINDOW_DAYS:
+                found[second] = first
+    return found
 
-    # duplicate invoice detection (same vendor + amount + date window)
-    inv_dup = invoices.copy()
-    inv_dup["key"] = inv_dup["vendor_id"].astype(str) + "|" + inv_dup["total_amount"].astype(str)
-    dup_keys = set(inv_dup["key"][inv_dup.duplicated(subset=["key"], keep=False)])
 
-    for _, inv in invoices.iterrows():
-        iid = inv["invoice_id"]
-        inv_total = float(inv["total_amount"])
-        cur = str(inv["currency"])
+def _tolerance(amount: float) -> float:
+    return max(C.AMOUNT_TOLERANCE * abs(amount), 0.01)
 
-        # DUPLICATE (cloned id with -D, or identical vendor+amount)
-        if str(iid).endswith("-D") or (f"{inv['vendor_id']}|{inv_total}" in dup_keys):
-            results.append(
-                _row(
-                    iid,
-                    None,
-                    None,
-                    "DUPLICATE",
-                    1.0,
-                    None,
-                    False,
-                    "Duplicate invoice detected (same vendor + amount).",
-                )
-            )
-            continue
 
-        if iid not in pay_by_inv.groups:
-            results.append(
-                _row(
-                    iid,
-                    None,
-                    None,
-                    "MISSING_PAYMENT",
-                    1.0,
-                    None,
-                    None,
-                    "Invoice has no linked payment record.",
-                )
-            )
-            continue
+def _same_party(vendor: str, counterparty: str) -> bool:
+    """Banks shorten names and add words: "ACH ACME SUPPL" is still Acme Supplies."""
+    a, b = normalize_vendor(vendor), normalize_vendor(counterparty)
+    return a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.6
 
-        pay = pay_by_inv.get_group(iid).iloc[0]
-        pid = pay["payment_id"]
-        ref = pay["bank_reference"]
-        pay_cur = str(pay["currency"])
-        conf = 1.0
-        notes = []
 
-        if pay_cur != cur:
-            results.append(
-                _row(
-                    iid,
-                    pid,
-                    ref,
-                    "CURRENCY_MISMATCH",
-                    conf,
-                    _amount_diff(inv_total, float(pay["amount"])),
-                    False,
-                    f"Invoice {cur} vs payment {pay_cur}.",
-                )
-            )
-            continue
+def _last_day(df: pd.DataFrame, column: str) -> dict:
+    """Invoice id -> latest day in the column. Empty when there is no such column."""
+    if column not in df:
+        return {}
+    days = pd.to_datetime(df[column])
+    return days.groupby(df["invoice_id"]).max().dropna().to_dict()
 
-        diff = _amount_diff(inv_total, float(pay["amount"]))
-        tol = max(C.AMOUNT_TOLERANCE * inv_total, 0.01)
-        if float(pay["amount"]) > inv_total + tol:
-            results.append(
-                _row(
-                    iid,
-                    pid,
-                    ref,
-                    "AMOUNT_MISMATCH",
-                    conf,
-                    diff,
-                    True,
-                    f"Overpayment: paid {diff} more than invoice total.",
-                )
-            )
-            continue
 
-        # bank match by reference (debit side). Checked BEFORE the
-        # partial-payment check to honor the documented status priority:
-        # MISSING_BANK_TRANSACTION > PARTIAL_PAYMENT.
-        bank_match = None
-        if ref in bank_by_ref.groups:
-            cands = bank_by_ref.get_group(ref)
-            cands = cands[cands["transaction_type"].isin(["Debit", "Transfer"])]
-            if len(cands):
-                bank_match = cands.iloc[0]
+def reconcile(invoices, payments, bank, vendors=None, with_controls=False):
+    """Give every invoice one status. An invoice may be paid in instalments, and one
+    bank debit may cover several invoices.
 
-        if bank_match is None:
-            results.append(
-                _row(
-                    iid,
-                    pid,
-                    ref,
-                    "MISSING_BANK_TRANSACTION",
-                    conf,
-                    diff,
-                    True,
-                    "Payment has no matching bank transaction by reference.",
-                )
-            )
-            continue
+    with_controls also looks for wrong payees, late payments and bank amounts that
+    differ from the books. The pipeline leaves these to controls C6 to C8, which report
+    them on the payment or bank entry."""
+    duplicate_of = _duplicates(invoices)
+    payment_rows = payments.to_dict("records")
+    pay_by_inv = _by(payment_rows, "invoice_id")
+    pay_by_ref = _by(payment_rows, "bank_reference")
+    debits = bank[bank["transaction_type"].isin(["Debit", "Transfer"])]
+    debit_by_ref = _by(debits.to_dict("records"), "reference")
+    vendor_of = dict(zip(invoices["invoice_id"], invoices["vendor_id"], strict=True))
+    due, paid_on = _last_day(invoices, "due_date"), _last_day(payments, "payment_date")
+    names = (
+        {} if vendors is None else dict(zip(vendors.vendor_id, vendors.vendor_name, strict=True))
+    )
 
-        if float(pay["amount"]) < inv_total - tol:
-            results.append(
-                _row(
-                    iid,
-                    pid,
-                    ref,
-                    "PARTIAL_PAYMENT",
-                    conf,
-                    diff,
-                    True,
-                    f"Partial/under payment: {diff} short of invoice total.",
-                )
-            )
-            continue
+    def wrong_payee(vendor_id, refs) -> str:
+        vname = names.get(vendor_id)
+        for r in refs:
+            # One debit for several vendors names none of them.
+            if len({vendor_of.get(p["invoice_id"]) for p in pay_by_ref.get(r, [])}) > 1:
+                continue
+            for cp in (d["counterparty"] for d in debit_by_ref.get(r, [])):
+                if vname and pd.notna(cp) and not _same_party(vname, str(cp)):
+                    return f"Bank counterparty '{cp}' does not match vendor '{vname}'."
+        return ""
 
-        # counterparty sanity (soft review flag, not a hard status change)
-        if vendors is not None:
-            vname = vendors[vendors["vendor_id"] == inv["vendor_id"]]["vendor_name"]
-            vname = vname.iloc[0] if len(vname) else ""
-            cp = str(bank_match["counterparty"])
-            if vname and difflib.SequenceMatcher(None, vname.lower(), cp.lower()).ratio() < 0.6:
-                notes.append(f"Bank counterparty '{cp}' does not match vendor '{vname}'.")
+    def check(inv) -> dict:
+        iid, cur, inv_total = inv["invoice_id"], str(inv["currency"]), float(inv["total_amount"])
+        if iid in duplicate_of:
+            note = f"Same vendor and amount as invoice {duplicate_of[iid]}, dated at most {C.DATE_WINDOW_DAYS} days before."
+            return _row(iid, None, None, "DUPLICATE", 1.0, None, False, note)
+        pays = pay_by_inv.get(iid)
+        if not pays:
+            note = "Invoice has no linked payment record."
+            return _row(iid, None, None, "MISSING_PAYMENT", 1.0, None, None, note)
 
-        results.append(_row(iid, pid, ref, "MATCHED", conf, diff, True, " ".join(notes)))
+        pid = ", ".join(str(p["payment_id"]) for p in pays)
+        refs = list(dict.fromkeys(p["bank_reference"] for p in pays))
+        ref = ", ".join(str(r) for r in refs if pd.notna(r)) or None
+        paid = sum(float(p["amount"]) for p in pays)
+        diff = round(paid - inv_total, 2)
+        tol = _tolerance(inv_total)
 
-    return pd.DataFrame(results)
+        payee = wrong_payee(inv["vendor_id"], refs)
+        days_late = (paid_on[iid] - due[iid]).days if iid in paid_on and iid in due else 0
+        late = (
+            f"Paid {days_late} day{'s' * (days_late > 1)} after the due date."
+            if days_late > 0
+            else ""
+        )
+        also = [n for n in (payee, late) if n] if with_controls else []
+
+        def result(status, note, currency_match=True, amount_diff=diff):
+            note = " ".join([note, *also]).strip()
+            return _row(iid, pid, ref, status, 1.0, amount_diff, currency_match, note)
+
+        if other := {str(p["currency"]) for p in pays} - {cur}:
+            note = f"Invoice {cur} vs payment {', '.join(sorted(other))}."
+            return result("CURRENCY_MISMATCH", note, currency_match=False)
+        if paid > inv_total + tol:
+            note = f"Overpayment: paid {diff:,.2f} more than the invoice total"
+            note += f" in {len(pays)} payments." if len(pays) > 1 else "."
+            return result("AMOUNT_MISMATCH", note)
+        # Checked BEFORE the partial-payment check to honor the documented status
+        # priority: MISSING_BANK_TRANSACTION > PARTIAL_PAYMENT.
+        for r in refs:
+            if r not in debit_by_ref:
+                note = f"No bank debit has reference {r}." if pd.notna(r) else "No bank reference."
+                return result("MISSING_BANK_TRANSACTION", note)
+        if paid < inv_total - tol:
+            return result("PARTIAL_PAYMENT", f"Paid {-diff:,.2f} less than the invoice total.")
+
+        if not with_controls:
+            return result("MATCHED", payee)
+        for r in refs:
+            rows = debit_by_ref[r]
+            if {str(d["currency"]) for d in rows} == {cur}:
+                # A reference may also pay other invoices, so compare its whole amount.
+                booked = sum(float(p["amount"]) for p in pay_by_ref[r])
+                left = sum(abs(float(d["amount"])) for d in rows)
+                if abs(left - booked) > _tolerance(booked):
+                    note = f"The bank paid out {left:,.2f} for reference {r}, not {booked:,.2f}"
+                    note += f", in {len(rows)} debits." if len(rows) > 1 else "."
+                    status = "AMOUNT_MISMATCH" if left > booked else "BANK_UNDERPAID"
+                    return result(status, note, amount_diff=round(left - booked, 2))
+        if payee:
+            return result("WRONG_PAYEE", "")
+        return result("LATE_PAYMENT" if days_late > C.LATE_PAYMENT_DAYS else "MATCHED", "")
+
+    return pd.DataFrame([check(inv) for inv in invoices.to_dict("records")])
 
 
 def _row(

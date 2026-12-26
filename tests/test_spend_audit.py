@@ -183,6 +183,13 @@ def test_sa5_reversal_with_and_without_original():
     assert set(rules(too_old)["rule_id"]) == {"SA5"}
 
 
+def test_sa5_reversal_before_its_payment_or_from_another_vendor():
+    early = payments(("ACME", -2500, "01/10/2025", "C1"), ("ACME", 2500, "02/01/2025", "C1"))
+    other = payments(("BETA", 2500, "01/10/2025", "C1"), ("ACME", -2500, "02/01/2025", "C1"))
+    assert set(rules(early)["rule_id"]) == {"SA5"}
+    assert set(rules(other)["rule_id"]) == {"SA5"}
+
+
 def test_sa6_placeholder_amount_applies_to_every_payee():
     df = payments(("COOK COUNTY TREASURER", 99_999_999, "03/01/2025", "DV"))
     f = rules(df)

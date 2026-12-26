@@ -44,7 +44,7 @@ jobs:
 
       # Synthetic ledger + the committed City of Chicago sample (no network).
       - name: Run the pipeline
-        run: python python/pipeline.py --public sample --seed-demo
+        run: python python/pipeline.py --public sample
 
       - name: Tests (unit + API integration)
         run: python -m pytest -v --tb=short

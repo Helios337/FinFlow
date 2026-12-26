@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 import os
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import db
-from .routers import cases, ledger, overview, spend
+from .deps import current_workspace
+from .routers import analyze, cases, ledger, overview, spend
 from .workflow import WorkflowError
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -19,9 +20,8 @@ app = FastAPI(
     title="FinFlow API",
     version="2.0.0",
     description=(
-        "Finance-operations exception management. Spend-audit findings on real City of "
-        "Chicago payments and reconciliation/control findings on a synthetic ERP ledger, "
-        "triaged through an audited case workflow."
+        "Checks the payments you submit for duplicates and other problems, and tracks each "
+        "finding through an audited case workflow."
     ),
 )
 
@@ -39,7 +39,7 @@ async def workflow_error(_: Request, exc: WorkflowError):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
 
-api = APIRouter(prefix="/api")
+api = APIRouter(prefix="/api", dependencies=[Depends(current_workspace)])
 
 
 @api.get("/health", tags=["meta"])
@@ -50,6 +50,6 @@ def health():
     )
 
 
-for r in (overview.router, cases.router, spend.router, ledger.router):
+for r in (analyze.router, overview.router, cases.router, spend.router, ledger.router):
     api.include_router(r)
 app.include_router(api)

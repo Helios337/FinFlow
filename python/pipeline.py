@@ -2,11 +2,13 @@
 
     python python/pipeline.py                     # synthetic ledger + offline Chicago sample
     python python/pipeline.py --public full       # fetch the full Chicago dataset (network)
-    python python/pipeline.py --seed-demo         # also add demo workflow activity
 
 Every step is safe to re-run: ledger and findings tables are rebuilt, while
 exception cases and their audit trail are kept (new findings open cases,
 untouched cases whose finding disappeared are withdrawn).
+
+The web app does not need it and does not show its results: they stay in the
+database as the 'pipeline' workspace, for SQL, Excel and Power BI.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def steps(public: str, seed_demo: bool) -> list[tuple[str, list[str]]]:
+def steps(public: str) -> list[tuple[str, list[str]]]:
     py = [sys.executable]
     out = [
         ("Generate synthetic ERP ledger", [*py, "python/data_generator.py"]),
@@ -35,8 +37,6 @@ def steps(public: str, seed_demo: bool) -> list[tuple[str, list[str]]]:
         )
         out.append(("Run spend audit", [*py, "python/spend_audit.py"]))
     out.append(("Sync exception cases", [*py, "python/case_sync.py"]))
-    if seed_demo:
-        out.append(("Seed demo workflow activity", [*py, "-m", "backend.seed_demo"]))
     return out
 
 
@@ -48,10 +48,9 @@ def main() -> None:
         default="sample",
         help="Chicago payments: committed sample (default), full download, or skip",
     )
-    ap.add_argument("--seed-demo", action="store_true", help="add demo workflow activity")
     args = ap.parse_args()
 
-    plan = steps(args.public, args.seed_demo)
+    plan = steps(args.public)
     started = time.monotonic()
     for i, (name, cmd) in enumerate(plan, 1):
         print(f"\n[{i}/{len(plan)}] {name}", flush=True)

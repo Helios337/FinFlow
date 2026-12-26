@@ -33,6 +33,9 @@ RECON_SEVERITY = {
     "MISSING_BANK_TRANSACTION": "HIGH",
     "CURRENCY_MISMATCH": "MEDIUM",
     "PARTIAL_PAYMENT": "MEDIUM",
+    "BANK_UNDERPAID": "HIGH",
+    "WRONG_PAYEE": "MEDIUM",
+    "LATE_PAYMENT": "MEDIUM",
 }
 RECON_LABEL = {
     "DUPLICATE": "Duplicate invoice",
@@ -40,6 +43,9 @@ RECON_LABEL = {
     "MISSING_BANK_TRANSACTION": "Payment not in bank",
     "CURRENCY_MISMATCH": "Currency mismatch",
     "PARTIAL_PAYMENT": "Partial payment",
+    "BANK_UNDERPAID": "Bank paid less than recorded",
+    "WRONG_PAYEE": "Wrong payee",
+    "LATE_PAYMENT": "Late payment",
 }
 CONTROL_LABEL = {
     "C2": "Unauthorized high-value payment",
@@ -61,6 +67,28 @@ def _case_expr(mapping: dict, column: str) -> str:
     return f"CASE {column} {whens} END"
 
 
+def _reconciliation(rows: str) -> str:
+    """Cases for rows of invoice_id, status, notes, total_amount, currency, vendor_name."""
+    return f"""
+        SELECT 'RECON:' || r.invoice_id || ':' || r.status AS finding_key,
+               'reconciliation' AS source,
+               r.invoice_id AS source_ref,
+               {_case_expr(RECON_LABEL, "r.status")} AS category,
+               {_case_expr(RECON_LABEL, "r.status")} || ': invoice ' || r.invoice_id AS title,
+               r.notes AS description,
+               {_case_expr(RECON_SEVERITY, "r.status")} AS severity,
+               r.total_amount AS amount, r.currency,
+               r.vendor_name AS entity_name
+        FROM ({rows}) r
+        WHERE r.status IN ({", ".join(f"'{s}'" for s in RECON_SEVERITY)})
+    """
+
+
+# What a visitor reconciles in the web app. Not in SOURCES: the pipeline has no such rows.
+RECONCILED_INVOICES = _reconciliation(
+    "SELECT * FROM reconciled_invoices WHERE workspace_id = current_workspace()"
+)
+
 SOURCES = {
     "spend_audit": """
         SELECT 'SPEND:' || f.finding_key AS finding_key,
@@ -72,23 +100,14 @@ SOURCES = {
                f.severity, f.exposure AS amount, f.currency,
                f.vendor_name AS entity_name
         FROM audit_findings f
-        WHERE f.severity IN ('HIGH', 'MEDIUM')
+        WHERE f.severity IN ('HIGH', 'MEDIUM') AND f.workspace_id = current_workspace()
     """,
-    "reconciliation": f"""
-        SELECT 'RECON:' || r.invoice_id || ':' || r.status AS finding_key,
-               'reconciliation' AS source,
-               r.invoice_id AS source_ref,
-               {_case_expr(RECON_LABEL, "r.status")} AS category,
-               {_case_expr(RECON_LABEL, "r.status")} || ': invoice ' || r.invoice_id AS title,
-               r.notes AS description,
-               {_case_expr(RECON_SEVERITY, "r.status")} AS severity,
-               vi.total_amount AS amount, vi.currency,
-               v.vendor_name AS entity_name
+    "reconciliation": _reconciliation("""
+        SELECT r.invoice_id, r.status, r.notes, vi.total_amount, vi.currency, v.vendor_name
         FROM reconciliation_results r
         JOIN vendor_invoices vi ON vi.invoice_id = r.invoice_id
         LEFT JOIN vendors v ON v.vendor_id = vi.vendor_id
-        WHERE r.status IN ({", ".join(f"'{s}'" for s in RECON_SEVERITY)})
-    """,
+    """),
     "control": f"""
         SELECT 'CTRL:' || c.rule_id || ':' || c.entity_type || ':' || c.entity_id AS finding_key,
                'control' AS source,
@@ -147,7 +166,7 @@ ins AS (
            finding_key, source, source_ref, category, title, description, severity,
            amount, currency, entity_name, now() + {sla}
     FROM candidates
-    ON CONFLICT (finding_key) DO NOTHING
+    ON CONFLICT (workspace_id, finding_key) DO NOTHING
     RETURNING id, source
 )
 INSERT INTO case_events (case_id, event_type, to_status, comment)
@@ -168,7 +187,8 @@ closed AS (
     SET status = 'dismissed', resolution_code = 'false_positive',
         resolution_note = 'Finding is no longer produced by the pipeline.',
         resolved_at = now(), updated_at = now(), version = version + 1
-    WHERE c.source = :source AND c.status = 'open' AND c.assignee_id IS NULL
+    WHERE c.workspace_id = current_workspace()
+      AND c.source = :source AND c.status = 'open' AND c.assignee_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM candidates k WHERE k.finding_key = c.finding_key)
       AND NOT EXISTS (SELECT 1 FROM case_events e
                       WHERE e.case_id = c.id AND e.event_type <> 'created')
@@ -183,13 +203,17 @@ RETURNING case_id
 """
 
 
+def open_cases(conn, select: str) -> int:
+    sql = INSERT_TEMPLATE.format(select=select, sla=_SLA.format(severity="severity"))
+    return len(conn.execute(text(sql)).all())
+
+
 def sync(engine=None) -> dict[str, dict[str, int]]:
     engine = engine or get_engine()
     result = {}
     with engine.begin() as conn:
         for source, select in SOURCES.items():
-            sql = INSERT_TEMPLATE.format(select=select, sla=_SLA.format(severity="severity"))
-            opened = len(conn.execute(text(sql)).all())
+            opened = open_cases(conn, select)
             withdrawn = len(
                 conn.execute(
                     text(WITHDRAW_TEMPLATE.format(select=select)), {"source": source}

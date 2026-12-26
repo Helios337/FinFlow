@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ExternalLink, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { BarList, ChartCard, ColumnChart } from '../components/charts'
@@ -25,30 +25,28 @@ import {
   Toolbar,
   type Column,
 } from '../components/ui'
+import { NothingAnalyzed } from '../components/NothingAnalyzed'
 import { api } from '../lib/api'
-import { date, money, month, num, pct } from '../lib/format'
+import { count, date, money, month, num, pct } from '../lib/format'
 import { useDebouncedSearch, useUrlState } from '../lib/hooks'
 import type { Finding, Page, PublicPayment, SpendSummary } from '../lib/types'
-
-const SOURCE_URL = 'https://catalog.data.gov/dataset/payments'
 
 export function SpendAuditPage() {
   const [f, setF] = useUrlState({ tab: 'overview', rule_id: '', severity: '', q: '', sort: '', page: '1', dv: '' })
   const { data: summary, error } = useQuery({ queryKey: ['spend', 'summary'], queryFn: () => api.get<SpendSummary>('/spend/summary') })
 
+  if (summary?.payments === 0)
+    return (
+      <>
+        <PageHeader title="Spend audit" description="Your payments, checked by six rules for duplicates and other problems." />
+        <NothingAnalyzed what="payments" to="/analyze" />
+      </>
+    )
   return (
     <>
       <PageHeader
         title="Spend audit"
-        meta={<>City of Chicago open data, real payments</>}
-        description={
-          <>
-            {summary ? `${num(summary.payments)} vendor payments from ${date(summary.first_date)} to ${date(summary.last_date)},` : 'Vendor payments'} screened by six explainable duplicate-payment and spend-integrity rules.{' '}
-            <a href={SOURCE_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-accent-ink hover:underline">
-              Source dataset <ExternalLink className="size-3" aria-hidden />
-            </a>
-          </>
-        }
+        description={`${summary ? `${count(summary.payments, 'payment')} from ${date(summary.first_date)} to ${date(summary.last_date)},` : 'Your payments,'} checked by six rules for duplicates and other problems.`}
       />
       <div className="mb-6">
         <Tabs
@@ -75,11 +73,11 @@ function SpendOverview({ s, onRule }: { s: SpendSummary; onRule: (rule: string) 
   return (
     <div className="space-y-6">
       <Tiles className="grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-        <StatTile label="Total spend" value={money(s.total_spend, 'USD', { compact: true })} hint={`${num(s.payments)} payments`} />
-        <StatTile label="Vendors paid" value={num(s.vendors)} hint={`${s.departments} departments`} />
-        <StatTile label="Direct-voucher share" value={pct((100 * s.direct_voucher_spend) / s.total_spend)} hint="Non-contract purchases" />
-        <StatTile label="Audit findings" value={num(s.total_findings)} hint={`${num(s.findings.reduce((a, f) => a + f.high, 0))} high severity`} tone="warning" />
-        <StatTile label="Potential duplicate recovery" value={money(s.duplicate_exposure, 'USD', { compact: true })} hint={`${money(s.total_exposure, 'USD', { compact: true })} total value under review`} tone="critical" />
+        <StatTile label="Total spend" value={money(s.total_spend, 'USD', { compact: true })} hint={count(s.payments, 'payment')} />
+        <StatTile label="Vendors paid" value={num(s.vendors)} hint={count(s.departments, 'department')} />
+        <StatTile label="Direct-voucher share" value={s.total_spend > 0 ? pct((100 * s.direct_voucher_spend) / s.total_spend) : '-'} hint="Non-contract purchases" />
+        <StatTile label="Audit findings" value={num(s.total_findings)} hint={`${num(s.findings.reduce((a, f) => a + f.high, 0))} high severity`} tone={s.total_findings ? 'warning' : 'default'} />
+        <StatTile label="Potential duplicate recovery" value={money(s.duplicate_exposure, 'USD', { compact: true })} hint={`${money(s.total_exposure, 'USD', { compact: true })} total value under review`} tone={s.duplicate_exposure ? 'critical' : 'default'} />
       </Tiles>
       {s.excluded_placeholder > 0 && (
         <div className="flex items-start gap-2 rounded-lg border border-serious/30 bg-serious-soft px-4 py-2.5 text-sm text-serious-ink">
@@ -126,11 +124,12 @@ function SpendOverview({ s, onRule }: { s: SpendSummary; onRule: (rule: string) 
       </Card>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Top departments" subtitle="Contract spend with a named department">
-          <BarList items={s.top_departments.map((d) => ({ label: d.name, value: d.amount, sub: `${num(d.payments)} payments` }))} formatValue={(v) => money(v, 'USD', { compact: true })} />
+          {s.top_departments.length === 0 && <p className="text-sm text-ink-3">These payments do not name a department.</p>}
+          <BarList items={s.top_departments.map((d) => ({ label: d.name, value: d.amount, sub: count(d.payments, 'payment') }))} formatValue={(v) => money(v, 'USD', { compact: true })} />
         </Card>
         <Card title="Top vendors" subtitle="Select a vendor for its profile">
           <BarList
-            items={s.top_vendors.map((v) => ({ key: v.vendor_key, label: v.name, value: v.amount, sub: `${num(v.payments)} payments` }))}
+            items={s.top_vendors.map((v) => ({ key: v.vendor_key, label: v.name, value: v.amount, sub: count(v.payments, 'payment') }))}
             formatValue={(v) => money(v, 'USD', { compact: true })}
             onSelect={(k) => navigate(`/spend/vendors/${encodeURIComponent(k)}`)}
           />
@@ -159,7 +158,7 @@ function FindingsTab({ f, setF, summary }: { f: F; setF: (p: Partial<F>) => void
       cell: (r) => (
         <div className="max-w-xl">
           <button onClick={() => setOpen(r.finding_key)} className="text-left font-medium text-ink hover:underline">{r.vendor_name}</button>
-          <div className="mt-0.5 line-clamp-1 text-xs text-ink-3" title={r.reason}>{r.reason}</div>
+          <div className="mt-0.5 line-clamp-2 text-xs text-ink-3" title={r.reason}>{r.reason}</div>
         </div>
       ),
     },
@@ -240,7 +239,7 @@ function FindingDialog({ findingKey, onClose, onOpenCase }: { findingKey: string
               <tbody>
                 {data.payments.map((p) => (
                   <tr key={p.payment_id} className="border-t border-line">
-                    <td className="tabular px-3 py-1.5">{p.voucher_number}</td>
+                    <td className="tabular px-3 py-1.5">{p.voucher_number ?? '-'}</td>
                     <td className="px-3 py-1.5 text-ink-2">{date(p.check_date)}</td>
                     <td className="tabular px-3 py-1.5 text-right">{money(p.amount, 'USD')}</td>
                   </tr>
@@ -273,7 +272,7 @@ function PaymentsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
   const columns: Column<PublicPayment>[] = [
     { key: 'vendor', header: 'Vendor', sortKey: 'vendor', cell: (p) => <RowLink {...profile(p)} className="font-medium text-ink">{p.vendor_name}</RowLink> },
     { key: 'voucher', header: 'Voucher', cell: (p) => <span className="tabular text-ink-2">{p.voucher_number ?? '-'}</span> },
-    { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular text-ink-2">{p.contract_number}</span>) },
+    { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular text-ink-2">{p.contract_number ?? '-'}</span>) },
     { key: 'dept', header: 'Department', cell: (p) => <span className="block max-w-64 truncate text-ink-2">{p.department_name ?? '-'}</span> },
     { key: 'date', header: 'Check date', sortKey: 'check_date', cell: (p) => date(p.check_date) },
     { key: 'amount', header: 'Amount', align: 'right', sortKey: 'amount', cell: (p) => money(p.amount, 'USD') },

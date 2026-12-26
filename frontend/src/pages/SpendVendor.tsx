@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router'
 import { BarList, ChartCard, ColumnChart } from '../components/charts'
 import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RefText, RowLink, SeverityBadge, Skeleton, StatTile, StatusBadge, Tiles } from '../components/ui'
 import { api } from '../lib/api'
-import { date, money, month, num } from '../lib/format'
+import { count, date, money, month, num } from '../lib/format'
 import type { Finding, Page, PublicPayment } from '../lib/types'
 
 interface Profile {
@@ -41,11 +41,10 @@ export function SpendVendorPage() {
       <Link to="/spend" className="mb-5 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink"><ArrowLeft className="size-4" /> Spend audit</Link>
       <PageHeader
         title={v.name}
-        meta="City of Chicago vendor, real payments"
         description={v.name_variants.length > 1 ? `Also paid as: ${v.name_variants.filter((n) => n !== v.name).join(', ')}` : `Paid ${date(v.first_date)} - ${date(v.last_date)}`}
       />
       <Tiles className="grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-        <StatTile label="Total paid" value={money(v.total, 'USD', { compact: true })} hint={`${num(v.payments)} payments`} />
+        <StatTile label="Total paid" value={money(v.total, 'USD', { compact: true })} hint={count(v.payments, 'payment')} />
         <StatTile label="Median payment" value={money(v.median, 'USD')} hint={`Mean ${money(v.average, 'USD', { compact: true })}`} />
         <StatTile label="Contracts" value={num(v.contracts)} />
         <StatTile label="Direct vouchers" value={money(v.direct_voucher_spend ?? 0, 'USD', { compact: true })} hint="Non-contract spend" />
@@ -59,7 +58,7 @@ export function SpendVendorPage() {
           table={{ headers: ['Month', 'Paid', 'Payments'], rows: v.monthly.map((m) => [month(m.month), money(m.amount, 'USD'), num(m.payments)]) }}
         />
         <Card title="Paying departments">
-          <BarList items={v.departments.map((d) => ({ label: d.name, value: d.amount, sub: `${num(d.payments)} payments` }))} formatValue={(x) => money(x, 'USD', { compact: true })} />
+          <BarList items={v.departments.map((d) => ({ label: d.name, value: d.amount, sub: count(d.payments, 'payment') }))} formatValue={(x) => money(x, 'USD', { compact: true })} />
         </Card>
       </div>
       {v.findings.length > 0 && (
@@ -85,8 +84,8 @@ export function SpendVendorPage() {
           rowKey={(p) => p.payment_id}
           columns={[
             { key: 'date', header: 'Check date', cell: (p) => date(p.check_date) },
-            { key: 'voucher', header: 'Voucher', cell: (p) => <span className="tabular">{p.voucher_number}</span> },
-            { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular">{p.contract_number}</span>) },
+            { key: 'voucher', header: 'Voucher', cell: (p) => <span className="tabular">{p.voucher_number ?? '-'}</span> },
+            { key: 'contract', header: 'Contract', cell: (p) => (p.is_direct_voucher ? <Badge>Direct voucher</Badge> : <span className="tabular">{p.contract_number ?? '-'}</span>) },
             { key: 'dept', header: 'Department', cell: (p) => <span className="text-ink-2">{p.department_name ?? '-'}</span> },
             { key: 'amount', header: 'Amount', align: 'right', cell: (p) => money(p.amount, 'USD') },
           ]}
