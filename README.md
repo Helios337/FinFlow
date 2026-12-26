@@ -54,6 +54,14 @@ python excel/build_workbook.py             # optional: Excel workbook from the p
 `make help` lists shortcuts for these commands (`make pipeline`, `make api`, `make web`, `make check`).
 The pipeline is safe to re-run: ledger and findings are rebuilt while cases and their history are kept.
 
+### Deploy the demo to Render
+
+[render.yaml](render.yaml) runs the dashboard, the API and a database already filled with the Chicago sample in one free Render service.
+In Render, choose **New > Blueprint**, connect this repository and apply it; there is nothing to fill in.
+
+Every restart returns the demo to its starting data, so do not keep real work in it.
+Free services sleep after 15 minutes without visitors, and the next visit takes about a minute to wake one.
+
 ## Architecture
 
 ```mermaid
@@ -236,6 +244,7 @@ FinFlow/
 ├── data/sample/   committed Chicago payments sample
 ├── excel/         Excel workbook builder
 ├── powerbi/       Power BI dashboard documentation
+├── deploy/render/ single-container demo for Render (used by render.yaml)
 ├── docs/          spec, architecture, data dictionary, business rules, AI guardrails
 ├── Dockerfile, frontend/Dockerfile, docker-compose.yml, Makefile
 └── .github/workflows/ci.yml
