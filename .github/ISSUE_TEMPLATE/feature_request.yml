@@ -14,9 +14,3 @@ body:
       label: What would you like to see?
     validations:
       required: true
-  - type: checkboxes
-    id: work
-    attributes:
-      label: Would you like to build it?
-      options:
-        - label: Yes, please assign it to me if it is accepted

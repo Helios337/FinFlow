@@ -1,19 +1,8 @@
-# Contributing to FinFlow
+# Developing FinFlow
 
-Thanks for helping.
-This guide takes you from a fresh clone to a merged pull request.
-First-time contributors are welcome.
-
-## Pick something to work on
-
-1. Look through the [open issues](https://github.com/Helios337/FinFlow/issues).
-   Ones labelled `good first issue` need little knowledge of the project.
-2. Comment on the issue to ask for it, and wait to be assigned before you start.
-3. Work on one issue at a time.
-   If you get stuck or run out of time, say so in the issue and someone else can pick it up.
-
-For an idea that has no issue yet, open one first so we can agree on it before you write code.
-Some things are deliberately [out of scope](docs/spec_v2.md#out-of-scope).
+FinFlow does not accept outside contributions, so please do not open pull requests.
+You are welcome to use and change your own copy under the [MIT License](LICENSE).
+The rest of this guide is for the maintainer.
 
 ## Set up
 
@@ -27,7 +16,7 @@ The dashboard is at http://localhost:8080.
 It starts empty: open the example payments from the link above the input, copy them and paste them in.
 
 To change code, install Python 3.11, Node.js 22 and Docker, the same versions CI uses.
-Fork the repository, clone your fork, then run:
+Clone the repository, then run:
 
 ```bash
 cp .env.example .env
@@ -97,29 +86,19 @@ On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install), becaus
 - Values from users are always passed to SQL as bound parameters, never pasted into the query.
 - Findings explain themselves: every rule gives a plain-language reason.
 
-## Open a pull request
+## Before merging
 
-1. Create a branch from `master`, for example `fix/case-filter`.
-2. Keep the change to one issue, and add or update a test when behaviour changes.
-3. Run every check that CI runs, apart from the image builds:
+Add or update a test when behaviour changes, and run every check that CI runs, apart from the image builds:
 
-   ```bash
-   make check
-   ```
+```bash
+make check
+```
 
-   `make format` fixes Python formatting for you.
-4. Push to your fork, open the pull request against `master`, and write `Closes #<issue number>` in the description.
-   Add before and after screenshots for anything visible.
+`make format` fixes Python formatting for you.
 
-AI tools are fine to use.
-You are responsible for what you submit, so understand it, test it, and be ready to explain it in review.
-
-## Questions and security problems
-
-Ask questions in the issue you are working on.
+## Security problems
 
 Do not open a public issue for a security problem.
 Contact the maintainer privately through their [GitHub profile](https://github.com/Helios337) instead.
 
-Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
-Contributions are released under the project's [MIT License](LICENSE).
+Everyone taking part in issues follows the [code of conduct](CODE_OF_CONDUCT.md).
