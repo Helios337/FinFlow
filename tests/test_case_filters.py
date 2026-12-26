@@ -6,7 +6,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from backend.deps import optional_actor
 from backend.routers import cases as case_routes
+from backend.workflow import Actor
 
 
 @pytest.fixture
@@ -18,6 +20,7 @@ def client(monkeypatch):
     monkeypatch.setattr(case_routes.cases, "list_cases", service)
     app = FastAPI()
     app.include_router(case_routes.router, prefix="/api")
+    app.dependency_overrides[optional_actor] = lambda: Actor(id=1, role="analyst")
     with TestClient(app) as test_client:
         yield test_client, service
 

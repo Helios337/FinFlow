@@ -294,6 +294,18 @@ def test_search_takes_wildcards_literally(new_case):
     assert client.get("/api/cases", params={"q": f"%{tag}"}).json()["total"] == 0
 
 
+def test_search_by_case_number(case_id):
+    r = client.get("/api/cases", params={"q": f"ff-{case_id:06d}"})
+    assert [c["id"] for c in r.json()["items"]] == [case_id]
+
+
+@pytest.mark.parametrize("number", ["²", "9" * 30, "9" * 5000])
+def test_search_for_an_impossible_case_number_finds_nothing(number):
+    r = client.get("/api/cases", params={"q": f"FF-{number}"})
+    assert r.status_code == 200
+    assert r.json()["total"] == 0
+
+
 def test_case_list_filters_and_pagination():
     r = client.get("/api/cases", params={"status": "open", "page_size": 5})
     body = r.json()
@@ -325,6 +337,12 @@ def test_case_list_assignee_filters(new_case):
     assert case_ids(assignee="me") == {assigned}
     assert case_ids(assignee="unassigned") == {unassigned}
     assert case_ids(assignee=str(ANALYST)) == {assigned}
+
+
+@pytest.mark.parametrize("headers", [{}, as_user(999_999)])
+def test_my_cases_need_a_known_user(headers):
+    r = client.get("/api/cases", params={"assignee": "me"}, headers=headers)
+    assert r.status_code == 401
 
 
 @pytest.mark.parametrize("assignee", ["bogus", "1abc", "", "²", "2147483648", "9" * 5000])
