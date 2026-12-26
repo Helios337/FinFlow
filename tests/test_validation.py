@@ -126,6 +126,56 @@ def test_vectorized_amount_and_timing_controls():
         pd.testing.assert_frame_equal(df, before[key])
 
 
+def test_c3_po_tolerance_is_one_tenth_of_a_percent():
+    import pandas as pd
+    from validation import run_controls
+
+    invoices = pd.DataFrame(
+        [
+            ("within", "po1", "vendor", 1000.9, "2024-01-01"),
+            ("over", "po1", "vendor", 1001.1, "2024-01-01"),
+        ],
+        columns=["invoice_id", "po_id", "vendor_id", "total_amount", "invoice_date"],
+    )
+    frames = {
+        "vendor_invoices": invoices,
+        "payments": pd.DataFrame(
+            columns=[
+                "payment_id",
+                "invoice_id",
+                "amount",
+                "payment_date",
+                "bank_reference",
+                "approval_status",
+            ]
+        ),
+        "purchase_orders": pd.DataFrame({"po_id": ["po1"], "total_amount": [1000.0]}),
+        "vendors": pd.DataFrame(
+            {"vendor_id": ["vendor"], "vendor_name": ["Vendor"], "payment_terms_days": [30]}
+        ),
+        "bank_transactions": pd.DataFrame(
+            columns=["reference", "amount", "transaction_type", "transaction_id", "counterparty"]
+        ),
+        "inventory": pd.DataFrame(
+            columns=["warehouse_id", "product_id", "snapshot_date", "inventory_id", "quantity"]
+        ),
+        "inventory_movements": pd.DataFrame(
+            columns=[
+                "product_id",
+                "movement_date",
+                "quantity",
+                "movement_type",
+                "source_warehouse",
+                "destination_warehouse",
+            ]
+        ),
+    }
+    report = run_controls(frames)
+    c3 = report[report["rule_id"] == "C3"]
+    # The limit is 1001.0; exact-limit amounts are avoided because of float rounding.
+    assert list(c3["entity_id"]) == ["over"]
+
+
 def test_inventory_movement_signs_and_as_of_lookup():
     from datetime import date
 
