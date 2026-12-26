@@ -63,6 +63,20 @@ def list_cases(
     q: str | None = None,
     sort: str | None = None,
 ):
+    if (
+        assignee is not None
+        and assignee not in ("me", "unassigned")
+        and not (
+            assignee.isascii()
+            and assignee.isdecimal()
+            and len(assignee) <= 10
+            and int(assignee) <= 2_147_483_647
+        )
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid assignee filter. Use 'me', 'unassigned', or a numeric user ID.",
+        )
     return cases.list_cases(
         page,
         status=status,

@@ -304,6 +304,37 @@ def test_case_list_filters_and_pagination():
     assert client.get("/api/cases", params={"page": 10**20}).status_code == 422
 
 
+def test_case_list_assignee_filters(new_case):
+    tag = uuid.uuid4().hex
+    assigned = new_case(f"Assignee filter {tag}")
+    unassigned = new_case(f"Assignee filter {tag}")
+    r = client.post(
+        f"/api/cases/{assigned}/assign",
+        json={"assignee_id": ANALYST},
+        headers=as_user(ANALYST),
+    )
+    assert r.status_code == 200, r.text
+
+    def case_ids(**params):
+        r = client.get("/api/cases", params={"q": tag, **params}, headers=as_user(ANALYST))
+        assert r.status_code == 200, r.text
+        return {case["id"] for case in r.json()["items"]}
+
+    assert case_ids() == {assigned, unassigned}
+    assert case_ids(assignee="me") == {assigned}
+    assert case_ids(assignee="unassigned") == {unassigned}
+    assert case_ids(assignee=str(ANALYST)) == {assigned}
+
+
+@pytest.mark.parametrize("assignee", ["bogus", "1abc", "", "²", "2147483648", "9" * 5000])
+def test_case_list_rejects_invalid_assignee(assignee):
+    r = client.get("/api/cases", params={"assignee": assignee})
+    assert r.status_code == 422
+    assert r.json()["detail"] == (
+        "Invalid assignee filter. Use 'me', 'unassigned', or a numeric user ID."
+    )
+
+
 @pytest.mark.parametrize(
     "path",
     [
