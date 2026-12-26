@@ -70,11 +70,16 @@ class CaseEvent(BaseModel):
     actor_role: str | None = None
 
 
-class CaseDetail(Case):
-    events: list[CaseEvent]
-    context: dict[str, Any]
+class CaseRow(Case):
+    """A case in the queue, with what the acting user may do with it."""
+
     allowed_actions: list[str]
     can_assign: bool
+
+
+class CaseDetail(CaseRow):
+    events: list[CaseEvent]
+    context: dict[str, Any]
 
 
 class TransitionRequest(BaseModel):
@@ -87,6 +92,37 @@ class TransitionRequest(BaseModel):
 class AssignRequest(BaseModel):
     assignee_id: int | None
     version: int | None = None
+
+
+class CaseRef(BaseModel):
+    id: int
+    version: int = Field(description="Version the user was looking at (optimistic lock)")
+
+
+class BulkTransitionRequest(BaseModel):
+    """Propose, approve, reject and reopen are left out on purpose: each needs
+    a person to look at that one case."""
+
+    cases: list[CaseRef] = Field(min_length=1, max_length=200)
+    action: Literal["start", "dismiss"]
+    note: str | None = Field(default=None, max_length=5000)
+    resolution_code: str | None = None
+
+
+class BulkAssignRequest(BaseModel):
+    cases: list[CaseRef] = Field(min_length=1, max_length=200)
+    assignee_id: int | None
+
+
+class BulkFailure(BaseModel):
+    id: int
+    case_number: str
+    reason: str
+
+
+class BulkResult(BaseModel):
+    done: list[int]
+    failed: list[BulkFailure]
 
 
 class CommentRequest(BaseModel):

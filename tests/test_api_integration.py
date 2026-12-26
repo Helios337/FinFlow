@@ -35,27 +35,38 @@ def as_user(user_id: int) -> dict:
 
 
 @pytest.fixture
-def case_id():
-    """A fresh open case, deleted after the test."""
+def new_case():
+    """Opens fresh cases, deleted after the test."""
+    ids = []
+
+    def create(title="Integration test case", severity="LOW") -> int:
+        with admin_engine().begin() as conn:
+            cid = conn.execute(
+                text(
+                    """
+                    INSERT INTO exception_cases
+                        (finding_key, source, source_ref, category, title, description,
+                         severity, amount, currency, entity_name, due_at)
+                    VALUES (:key, 'control', 'TEST', 'Integration test', :title,
+                            'Created by tests/test_api_integration.py', :severity, 123.45, 'USD',
+                            'TEST VENDOR', now() + interval '14 days')
+                    RETURNING id
+                    """
+                ),
+                {"key": f"TEST-{uuid.uuid4().hex}", "title": title, "severity": severity},
+            ).scalar_one()
+        ids.append(cid)
+        return cid
+
+    yield create
     with admin_engine().begin() as conn:
-        cid = conn.execute(
-            text(
-                """
-                INSERT INTO exception_cases
-                    (finding_key, source, source_ref, category, title, description,
-                     severity, amount, currency, entity_name, due_at)
-                VALUES (:key, 'control', 'TEST', 'Integration test', 'Integration test case',
-                        'Created by tests/test_api_integration.py', 'LOW', 123.45, 'USD',
-                        'TEST VENDOR', now() + interval '14 days')
-                RETURNING id
-                """
-            ),
-            {"key": f"TEST-{uuid.uuid4().hex}"},
-        ).scalar_one()
-    yield cid
-    with admin_engine().begin() as conn:
-        conn.execute(text("DELETE FROM case_events WHERE case_id = :id"), {"id": cid})
-        conn.execute(text("DELETE FROM exception_cases WHERE id = :id"), {"id": cid})
+        conn.execute(text("DELETE FROM case_events WHERE case_id = ANY(:ids)"), {"ids": ids})
+        conn.execute(text("DELETE FROM exception_cases WHERE id = ANY(:ids)"), {"ids": ids})
+
+
+@pytest.fixture
+def case_id(new_case):
+    return new_case()
 
 
 def act(cid, user, action, version=None, **body):
@@ -64,6 +75,16 @@ def act(cid, user, action, version=None, **body):
         json={"action": action, "version": version, **body},
         headers=as_user(user),
     )
+
+
+def get(cid, user=ANALYST):
+    return client.get(f"/api/cases/{cid}", headers=as_user(user)).json()
+
+
+def act_on_many(path, cids, user, **body):
+    """What the queue sends: the cases with the version each row showed."""
+    refs = [{"id": c, "version": get(c)["version"]} for c in cids]
+    return client.post(f"/api/cases/{path}", json={"cases": refs, **body}, headers=as_user(user))
 
 
 def test_health():
@@ -155,6 +176,124 @@ def test_comment_is_recorded(case_id):
     assert r.json()["events"][-1]["comment"] == "Called the vendor"
 
 
+def test_many_cases_change_together_and_each_is_audited(new_case):
+    cids = [new_case() for _ in range(3)]
+    r = act_on_many("assign", cids, ANALYST, assignee_id=ANALYST)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"done": cids, "failed": []}
+
+    note = "Same bank holiday"
+    r = act_on_many(
+        "transition",
+        cids,
+        ANALYST,
+        action="dismiss",
+        note=note,
+        resolution_code="false_positive",
+    )
+    assert r.json() == {"done": cids, "failed": []}
+    for cid in cids:
+        case = get(cid)
+        assert (case["status"], case["assignee_id"]) == ("dismissed", ANALYST)
+        assert case["resolution_code"] == "false_positive"
+        assert [(e["event_type"], e["actor_id"], e["comment"]) for e in case["events"]] == [
+            ("assigned", ANALYST, None),
+            ("transition", ANALYST, note),
+        ]
+
+
+def test_a_case_that_cannot_change_does_not_block_the_others(new_case):
+    mine, theirs, stale = new_case(), new_case(), new_case()
+    act(theirs, OTHER_ANALYST, "start")
+    refs = [{"id": c, "version": get(c)["version"]} for c in (mine, theirs, stale)]
+    client.post(
+        f"/api/cases/{stale}/assign", json={"assignee_id": ANALYST}, headers=as_user(ANALYST)
+    )
+    refs.append({"id": 2_000_000_000, "version": 1})
+
+    r = client.post(
+        "/api/cases/transition",
+        json={
+            "cases": refs,
+            "action": "dismiss",
+            "note": "Rule misfired",
+            "resolution_code": "false_positive",
+        },
+        headers=as_user(ANALYST),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["done"] == [mine]
+    assert {f["id"]: f["reason"] for f in r.json()["failed"]} == {
+        theirs: "This case is assigned to someone else.",
+        stale: "This case was changed by someone else. Reload it and try again.",
+        2_000_000_000: "Case not found.",
+    }
+    assert [get(c)["status"] for c in (mine, theirs, stale)] == ["dismissed", "in_review", "open"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"action": "dismiss", "resolution_code": "false_positive"},  # no note
+        {"action": "dismiss", "note": "x", "resolution_code": "recovered"},  # not a dismissal
+        {"action": "approve"},  # needs a look at each case
+    ],
+)
+def test_an_incomplete_bulk_request_changes_nothing(new_case, body):
+    cids = [new_case(), new_case()]
+    assert act_on_many("transition", cids, APPROVER, **body).status_code == 422
+    assert [get(c)["status"] for c in cids] == ["open", "open"]
+
+
+def test_assigning_many_checks_the_assignee_and_the_role(new_case):
+    cids = [new_case(), new_case()]
+    assert act_on_many("assign", cids, APPROVER, assignee_id=999_999).status_code == 422
+    # Analysts take cases for themselves, not for colleagues; approvers may hand them out.
+    r = act_on_many("assign", cids, ANALYST, assignee_id=OTHER_ANALYST).json()
+    assert (r["done"], len(r["failed"])) == ([], 2)
+    r = act_on_many("assign", cids, APPROVER, assignee_id=OTHER_ANALYST).json()
+    assert r["done"] == cids
+    assert [get(c)["assignee_id"] for c in cids] == [OTHER_ANALYST, OTHER_ANALYST]
+
+
+def test_queue_rows_say_what_the_user_may_do(new_case):
+    title = f"Permissions {uuid.uuid4().hex}"
+    cid = new_case(title)
+    act(cid, OTHER_ANALYST, "start")
+
+    def row(user):
+        r = client.get("/api/cases", params={"q": title}, headers=as_user(user))
+        [case] = r.json()["items"]
+        return case["allowed_actions"], case["can_assign"]
+
+    assert row(OTHER_ANALYST) == (["propose", "dismiss"], True)
+    assert row(ANALYST) == ([], False)
+    assert row(APPROVER) == (["propose", "dismiss"], True)
+
+
+def test_severity_sorts_from_high_to_low(new_case):
+    tag = f"Sorted {uuid.uuid4().hex}"
+    for severity in ("MEDIUM", "LOW", "HIGH"):
+        new_case(tag, severity)
+
+    def order(sort):
+        r = client.get("/api/cases", params={"q": tag, "sort": sort})
+        return [c["severity"] for c in r.json()["items"]]
+
+    assert order("-severity") == ["HIGH", "MEDIUM", "LOW"]
+    assert order("severity") == ["LOW", "MEDIUM", "HIGH"]
+    assert order(None) == ["HIGH", "MEDIUM", "LOW"]
+
+
+def test_search_takes_wildcards_literally(new_case):
+    tag = uuid.uuid4().hex
+    discount = new_case(f"100% off {tag}")
+    new_case(f"1000 off {tag}")
+    r = client.get("/api/cases", params={"q": f"100% off {tag}"})
+    assert [c["id"] for c in r.json()["items"]] == [discount]
+    assert client.get("/api/cases", params={"q": f"%{tag}"}).json()["total"] == 0
+
+
 def test_case_list_filters_and_pagination():
     r = client.get("/api/cases", params={"status": "open", "page_size": 5})
     body = r.json()
@@ -163,6 +302,7 @@ def test_case_list_filters_and_pagination():
     assert all(c["status"] == "open" for c in body["items"])
     assert body["page_size"] == 5
     assert client.get("/api/cases", params={"page_size": 1000}).status_code == 422
+    assert client.get("/api/cases", params={"page": 10**20}).status_code == 422
 
 
 @pytest.mark.parametrize(

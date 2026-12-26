@@ -99,6 +99,9 @@ open --start--> in_review --propose--> pending_approval --approve--> resolved
 ```
 
 - Analysts take cases, investigate the evidence (payments, invoices, bank lines), comment, and propose a resolution or dismiss a false positive with a reason code and a note.
+- Tick several cases in the queue to take, release, start or dismiss them together, or, as an approver, to hand them to a colleague.
+  Every case still passes the same checks and gets its own entry in the audit trail; cases that cannot change are left as they are and listed with the reason.
+  Proposals and approvals stay one at a time, because each needs a person to look at that case.
 - Approvers or admins approve or send back the proposal; the person who proposed cannot approve it.
 - Due dates follow severity (3, 7 or 14 days) and overdue cases get their own queue.
 - Every action is an append-only event: the API's database role has no UPDATE or DELETE on `case_events`.
@@ -152,6 +155,8 @@ List endpoints are paginated (`page`, `page_size` up to 200) and return `{items,
 | GET | `/api/cases/{id}` | Case with evidence, timeline and the actions allowed for the user |
 | POST | `/api/cases/{id}/transition` | `start`, `propose`, `approve`, `reject`, `dismiss`, `reopen` |
 | POST | `/api/cases/{id}/assign` | Take, release or assign a case |
+| POST | `/api/cases/transition` | `start` or `dismiss` up to 200 cases; returns `done` and `failed` with reasons |
+| POST | `/api/cases/assign` | Take, release or assign up to 200 cases, with the same answer |
 | POST | `/api/cases/{id}/comments` | Add a comment |
 | GET | `/api/users`, `/api/workflow` | Demo users; workflow states, actions and resolution codes |
 | GET | `/api/spend/summary`, `/api/spend/departments` | Chicago spend totals, trends, top departments and vendors |
@@ -193,11 +198,13 @@ All settings live in `.env` (see [.env.example](.env.example)).
 make check      # ruff, format check, TypeScript, oxlint, pytest, vitest
 ```
 
+Run the pipeline first: the tests read the ledger files it generates.
+
 - **Unit tests** cover reconciliation and control recall on injected errors, metric sanity, AI SQL guardrails, every workflow transition and permission rule, and each spend-audit rule on hand-built data.
 - **Real-data tests** assert that all six rules fire on the committed Chicago sample and that every finding is well formed.
 - **API integration tests** drive a full review cycle through the HTTP API against PostgreSQL and prove the database roles: the API cannot rewrite the audit trail and the copilot cannot write at all.
   They skip when no database is reachable.
-- **Frontend tests** (vitest) cover number, date and label formatting.
+- **Frontend tests** (vitest) cover formatting, the search box, and the case queue: selecting cases, acting on them together, conflicts and lost connections.
 
 CI runs all of this against a PostgreSQL service and also builds both container images.
 
@@ -240,6 +247,11 @@ FinFlow/
 - Spend-audit thresholds are heuristics tuned on 2025-2026 data, not legal limits.
 - The ledger is synthetic and assumes one payment per invoice; inventory turnover is approximated without COGS.
 - Power BI dashboards are authored in Power BI Desktop and are not part of the automated build.
+
+## Contributing
+
+New contributors are welcome.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setup, choosing an issue and opening a pull request.
 
 ## License
 

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { api, getUserId, setUserId } from './api'
 import { SessionContext } from './session-context'
 import type { User } from './types'
@@ -21,7 +21,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Fall back to the first user when nothing (or a stale id) is stored.
   const user = users.find((u) => u.id === selectedId) ?? users[0] ?? null
 
-  useEffect(() => {
+  // Layout effects run before the pages' queries start. Stored any later, the
+  // first requests of a first visit would go out without a user, and a case
+  // would offer that visitor no actions.
+  useLayoutEffect(() => {
     if (user && getUserId() !== user.id) setUserId(user.id)
   }, [user])
 

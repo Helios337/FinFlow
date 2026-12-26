@@ -13,8 +13,8 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router'
 import { api } from '../lib/api'
 import { useSession } from '../lib/session-context'
 import type { CaseStats } from '../lib/types'
@@ -46,14 +46,25 @@ export function Layout() {
     enabled: !!user,
   })
 
-  // Below lg the sidebar is a drawer; close it whenever the route changes.
+  // Below lg the sidebar is a drawer; close it on every navigation, also to the
+  // page that is already open (the key changes even when the path does not).
   const [navOpen, setNavOpen] = useState(false)
-  const { pathname } = useLocation()
-  const [lastPath, setLastPath] = useState(pathname)
-  if (pathname !== lastPath) {
-    setLastPath(pathname)
+  const { key, pathname } = useLocation()
+  const [lastKey, setLastKey] = useState(key)
+  if (key !== lastKey) {
+    setLastKey(key)
     setNavOpen(false)
   }
+  // The page scrolls inside <main>, whose position the browser does not manage:
+  // a new page starts at the top, and "back" returns to where the user was.
+  const main = useRef<HTMLElement>(null)
+  const scrolled = useRef(new Map<string, number>())
+  const isBack = useNavigationType() === 'POP'
+  useLayoutEffect(() => {
+    main.current!.scrollTop = isBack ? (scrolled.current.get(pathname) ?? 0) : 0
+    // Only another page moves the view; a new filter or sorting does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname])
   useEffect(() => {
     if (!navOpen) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setNavOpen(false)
@@ -81,9 +92,10 @@ export function Layout() {
       <aside
         id="app-sidebar"
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-line bg-surface transition-transform',
-          'lg:static lg:translate-x-0',
-          navOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
+          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-line bg-surface transition-[transform,visibility]',
+          'lg:visible lg:static lg:translate-x-0',
+          // Invisible, not only off-screen: the keyboard must not walk through it.
+          navOpen ? 'translate-x-0 shadow-xl' : 'invisible -translate-x-full',
         )}
       >
         <div className="flex h-14 items-center justify-between border-b border-line px-5">
@@ -157,7 +169,11 @@ export function Layout() {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto">
+      <main
+        ref={main}
+        onScroll={(e) => scrolled.current.set(pathname, e.currentTarget.scrollTop)}
+        className="min-w-0 flex-1 overflow-y-auto"
+      >
         <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
           <Outlet />
         </div>

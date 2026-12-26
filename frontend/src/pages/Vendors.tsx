@@ -1,7 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
 import { SearchInput } from '../components/filters'
-import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination } from '../components/ui'
+import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RowLink } from '../components/ui'
 import { api } from '../lib/api'
 import { money, num } from '../lib/format'
 import { useDebouncedSearch, useUrlState } from '../lib/hooks'
@@ -21,7 +20,6 @@ interface VendorRow {
 }
 
 export function VendorsPage() {
-  const navigate = useNavigate()
   const [f, setF] = useUrlState({ q: '', sort: '', page: '1' })
   const [search, setSearch] = useDebouncedSearch(f.q, (q) => setF({ q }))
   const page = Number(f.page) || 1
@@ -41,11 +39,11 @@ export function VendorsPage() {
               rows={data?.items}
               loading={!data}
               rowKey={(v) => v.vendor_id}
-              onRowClick={(v) => navigate(`/vendors/${v.vendor_id}`)}
+              rowTarget={(v) => ({ to: `/vendors/${v.vendor_id}` })}
               sort={f.sort}
               onSort={(sort) => setF({ sort })}
               columns={[
-                { key: 'name', header: 'Vendor', sortKey: 'vendor_name', cell: (v) => <div><div className="font-medium text-ink">{v.vendor_name}</div><div className="tabular text-xs text-ink-3">{v.vendor_id}</div></div> },
+                { key: 'name', header: 'Vendor', sortKey: 'vendor_name', cell: (v) => <div><RowLink to={`/vendors/${v.vendor_id}`} className="font-medium text-ink">{v.vendor_name}</RowLink><div className="tabular text-xs text-ink-3">{v.vendor_id}</div></div> },
                 { key: 'cat', header: 'Category', cell: (v) => <Badge>{v.vendor_category}</Badge> },
                 { key: 'country', header: 'Country', cell: (v) => <span className="text-ink-2">{v.country}</span> },
                 { key: 'terms', header: 'Terms', align: 'right', cell: (v) => `${v.payment_terms_days} d` },
@@ -55,7 +53,7 @@ export function VendorsPage() {
                 { key: 'exc', header: 'Exceptions', align: 'right', sortKey: 'exceptions', cell: (v) => (v.exception_count ? <span className="font-medium text-serious-ink">{num(v.exception_count)}</span> : <span className="text-ink-3">0</span>) },
               ]}
             />
-            {data && <Pagination page={page} pageSize={data.page_size} total={data.total} onPage={(p) => setF({ page: String(p) })} />}
+            {data && <Pagination page={page} data={data} onPage={(p) => setF({ page: String(p) })} />}
           </>
         )}
       </Card>

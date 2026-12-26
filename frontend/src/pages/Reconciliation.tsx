@@ -1,7 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
 import { SearchInput } from '../components/filters'
-import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination } from '../components/ui'
+import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RowLink } from '../components/ui'
 import { cn } from '../lib/cn'
 import { api } from '../lib/api'
 import { date, money, num, reconLabel } from '../lib/format'
@@ -34,7 +33,6 @@ const STATUS_HELP: Record<string, string> = {
 }
 
 export function ReconciliationPage() {
-  const navigate = useNavigate()
   const [f, setF] = useUrlState({ status: '', q: '', sort: '', page: '1' })
   const [search, setSearch] = useDebouncedSearch(f.q, (q) => setF({ q }))
   const page = Number(f.page) || 1
@@ -86,10 +84,10 @@ export function ReconciliationPage() {
               rowKey={(r) => r.invoice_id}
               sort={f.sort}
               onSort={(sort) => setF({ sort })}
-              onRowClick={(r) => navigate(`/vendors/${r.vendor_id}`)}
+              rowTarget={(r) => ({ to: `/vendors/${r.vendor_id}` })}
               columns={[
                 { key: 'inv', header: 'Invoice', sortKey: 'invoice_id', cell: (r) => <span className="tabular font-medium text-ink">{r.invoice_id}</span> },
-                { key: 'vendor', header: 'Vendor', sortKey: 'vendor', cell: (r) => r.vendor_name },
+                { key: 'vendor', header: 'Vendor', sortKey: 'vendor', cell: (r) => <RowLink to={`/vendors/${r.vendor_id}`}>{r.vendor_name}</RowLink> },
                 { key: 'date', header: 'Invoice date', sortKey: 'invoice_date', cell: (r) => date(r.invoice_date) },
                 { key: 'status', header: 'Status', cell: (r) => <Badge tone={r.status === 'MATCHED' ? 'good' : r.status === 'MISSING_PAYMENT' ? 'neutral' : 'serious'}>{reconLabel(r.status)}</Badge> },
                 { key: 'pay', header: 'Payment', cell: (r) => <span className="tabular text-ink-2">{r.payment_id ?? '-'}</span> },
@@ -97,7 +95,7 @@ export function ReconciliationPage() {
                 { key: 'diff', header: 'Difference', align: 'right', sortKey: 'amount_diff', cell: (r) => (r.amount_diff ? money(r.amount_diff, r.currency) : '-') },
               ]}
             />
-            {data && <Pagination page={page} pageSize={data.page_size} total={data.total} onPage={(p) => setF({ page: String(p) })} />}
+            {data && <Pagination page={page} data={data} onPage={(p) => setF({ page: String(p) })} />}
           </>
         )}
       </Card>
