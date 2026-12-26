@@ -2,10 +2,11 @@
 -- Row-level security applies it to every query of the API and copilot roles, so
 -- a query that forgets to filter still cannot show someone else's data.
 
--- The API sets app.workspace at the start of each transaction (backend/db.py).
--- The command-line pipeline does not, and keeps its rows apart as 'pipeline'.
+-- The API sets app.workspace at the start of each transaction (backend/db.py), and
+-- the command-line pipeline is 'pipeline' (python/db.py). Without it there is no
+-- workspace: no row matches, and none can be written.
 CREATE FUNCTION current_workspace() RETURNS TEXT LANGUAGE sql STABLE AS $$
-    SELECT COALESCE(NULLIF(current_setting('app.workspace', true), ''), 'pipeline')
+    SELECT NULLIF(current_setting('app.workspace', true), '')
 $$;
 
 ALTER TABLE public_payments ADD COLUMN workspace_id TEXT NOT NULL DEFAULT current_workspace();

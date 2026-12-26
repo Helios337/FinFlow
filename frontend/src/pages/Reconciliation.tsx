@@ -15,9 +15,10 @@ const STATUS_HELP: Record<string, string> = {
   MISSING_PAYMENT: 'No payment names this invoice',
   PARTIAL_PAYMENT: 'Paid less than the invoice total',
   AMOUNT_MISMATCH: 'More money went out than was due',
-  DUPLICATE: 'Same vendor and amount as another invoice within 5 days',
-  MISSING_BANK_TRANSACTION: 'The bank did not pay out the recorded amount',
+  DUPLICATE: 'Same vendor and amount as an invoice at most 5 days earlier',
+  MISSING_BANK_TRANSACTION: 'No bank debit has the reference of the payment',
   CURRENCY_MISMATCH: 'Paid in a different currency',
+  BANK_UNDERPAID: 'The bank paid out less than was recorded',
   WRONG_PAYEE: 'The bank paid someone with a different name',
   LATE_PAYMENT: 'Paid more than 30 days after the due date',
 }

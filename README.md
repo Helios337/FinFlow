@@ -22,7 +22,7 @@ The site sleeps when nobody is using it, so the first load can take about a minu
 - **Spend audit** - six explainable rules (SA1-SA6) flag exact and near-duplicate payments, split purchases, vendor outliers, unmatched reversals and placeholder amounts.
   On the full City of Chicago data for 2025-2026 they surface $179.8M of potential duplicate recovery across 6,169 findings.
 - **Exception workflow** - findings from every source open cases (open, in review, pending approval, resolved or dismissed) with role checks, segregation of duties, SLA due dates, optimistic locking and an immutable timeline.
-- **Invoice reconciliation** - paste invoices, payments and bank transactions, and each invoice gets one status: matched, unpaid, partly paid, overpaid, duplicate, wrong currency, not in the bank, wrong payee or paid late.
+- **Invoice reconciliation** - paste invoices, payments and bank transactions, and each invoice gets one status: matched, unpaid, partly paid, overpaid, duplicate, wrong currency, not in the bank, underpaid by the bank, wrong payee or paid late.
 - **Vendor list** - every vendor in your invoices and payments, with what is still to pay and how many problems were found.
 - **Separate data for each visitor** - PostgreSQL row-level security keeps every browser's data, findings and cases apart.
 - **ERP ledger analytics (command line)** - the same reconciliation, eight financial controls (C1-C8) and explainable anomaly detection on a deterministic, multi-currency synthetic ledger.
@@ -180,7 +180,7 @@ The synthetic ledger models a medical-device company: about 80K rows across 14 t
 
 | Priority | Status | Meaning |
 |---|---|---|
-| 1 | `DUPLICATE` | Same vendor, amount and currency, dated at most 5 days apart |
+| 1 | `DUPLICATE` | Same vendor, amount and currency as an invoice at most 5 days earlier, which keeps its own status |
 | 2 | `CURRENCY_MISMATCH` | Payment currency differs from invoice currency |
 | 3 | `AMOUNT_MISMATCH` | Payment exceeds invoice total plus tolerance (overpayment) |
 | 4 | `MISSING_BANK_TRANSACTION` | Payment has no bank debit by reference |
@@ -189,7 +189,7 @@ The synthetic ledger models a medical-device company: about 80K rows across 14 t
 | - | `MISSING_PAYMENT` | Invoice has no payment record |
 
 The amount tolerance is `max(0.5% of invoice total, 0.01)`.
-For pasted data, the amount the bank paid out for each reference is compared too: more counts as `AMOUNT_MISMATCH`, less as `MISSING_BANK_TRANSACTION`.
+For pasted data, the amount the bank paid out for each reference is compared too: more counts as `AMOUNT_MISMATCH`, less as `BANK_UNDERPAID`.
 An invoice without any of these problems can still be `WRONG_PAYEE` (the bank names someone other than the vendor) or `LATE_PAYMENT` (paid more than 30 days after the due date).
 A shorter delay is only a note on the invoice.
 
@@ -298,8 +298,8 @@ From the command-line pipeline with `--public full`.
 | Chicago payments audited | 227,033 payments to 26,435 vendors, $20.96B (Jan 2025 - Dec 2026) |
 | Spend-audit findings | 6,169 (373 high severity) |
 | Potential duplicate recovery (SA1 + SA2) | $179.8M |
-| Exception cases opened | 3,785 across spend audit, reconciliation, controls and anomalies |
-| Ledger reconciliation match rate | 76.2% of 7,067 invoices |
+| Exception cases opened | 3,734 across spend audit, reconciliation, controls and anomalies |
+| Ledger reconciliation match rate | 76.8% of 7,067 invoices |
 | Ledger control violations / anomalies | 489 / 1,538 |
 
 Findings are leads for review, not confirmed overpayments.
@@ -334,10 +334,10 @@ FinFlow/
 - The ledger is synthetic and assumes one payment per invoice; inventory turnover is approximated without COGS.
 - Power BI dashboards are authored in Power BI Desktop and are not part of the automated build.
 
-## Contributing
+## Development
 
-New contributors are welcome.
-[CONTRIBUTING.md](CONTRIBUTING.md) covers setup, choosing an issue and opening a pull request.
+FinFlow does not accept outside contributions.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the code layout and the rules the code relies on, for its maintainer.
 
 ## License
 

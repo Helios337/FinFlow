@@ -87,5 +87,5 @@ A stale screen therefore gets a 409 instead of silently overwriting someone else
 
 - Ledger reporting currency is INR, converted through `fx_rates`; payments in the spend audit are USD.
 - Bank amounts are signed (debit negative).
-- Reconciliation status is a strict priority: DUPLICATE > CURRENCY_MISMATCH > AMOUNT_MISMATCH > MISSING_BANK_TRANSACTION > PARTIAL_PAYMENT > WRONG_PAYEE > LATE_PAYMENT > MATCHED (MISSING_PAYMENT when no payment exists).
-  WRONG_PAYEE and LATE_PAYMENT are given only to pasted data; the pipeline reports them as controls C7 and C6.
+- Reconciliation status is a strict priority: DUPLICATE > CURRENCY_MISMATCH > AMOUNT_MISMATCH > MISSING_BANK_TRANSACTION > PARTIAL_PAYMENT > BANK_UNDERPAID > WRONG_PAYEE > LATE_PAYMENT > MATCHED (MISSING_PAYMENT when no payment exists).
+  BANK_UNDERPAID, WRONG_PAYEE and LATE_PAYMENT are given only to pasted data; the pipeline reports the last two as controls C7 and C6.

@@ -45,7 +45,7 @@ Tables (PostgreSQL), holding only this user's data:
 - audit_findings(finding_key, rule_id, rule_name, severity, vendor_name, vendor_key, department_name, contract_number, exposure, payment_count, first_date, last_date, reason, recommended_action)
   Findings on public_payments, in USD. SA1 exact duplicate, SA2 near-duplicate within days, SA3 payment split below a threshold, SA4 far above the vendor's usual amount, SA5 reversal without an original payment, SA6 placeholder amount.
 - reconciled_invoices(invoice_id, vendor_name, vendor_key, invoice_date, due_date, currency, total_amount, status, amount_diff, notes, payments)
-  The invoices the user reconciled with payments and bank transactions. Status: MATCHED, MISSING_PAYMENT (unpaid), PARTIAL_PAYMENT, AMOUNT_MISMATCH (overpaid), DUPLICATE, MISSING_BANK_TRANSACTION (not in the bank), CURRENCY_MISMATCH, WRONG_PAYEE, LATE_PAYMENT (over 30 days late).
+  The invoices the user reconciled with payments and bank transactions. Status: MATCHED, MISSING_PAYMENT (unpaid), PARTIAL_PAYMENT, AMOUNT_MISMATCH (overpaid), DUPLICATE (same vendor and amount as an earlier invoice, which has its own status), MISSING_BANK_TRANSACTION (not in the bank), CURRENCY_MISMATCH, BANK_UNDERPAID (the bank paid out less than the recorded payment), WRONG_PAYEE, LATE_PAYMENT (over 30 days late).
   amount_diff is paid minus invoiced, so it is negative for a partial payment. notes explains the status and also mentions shorter delays.
   payments is a JSONB array of {payment_id, payment_date, amount, currency, bank_reference, bank_amount, bank_currency, bank_counterparty}.
   An invoice can have several payments, so never read only the first. Unpack them in the select list of a subquery: SELECT invoice_id, MAX(paid_on) AS paid_on FROM (SELECT invoice_id, (jsonb_array_elements(payments)->>'payment_date')::date AS paid_on FROM reconciled_invoices) p GROUP BY invoice_id. An invoice was paid when its last payment was made.
@@ -184,7 +184,7 @@ def _stub_answer(question: str) -> dict:
         return {
             "sql": "<rule-based>",
             "rows": rows,
-            "explanation": "Up to 200 invoices with the same vendor and amount as another within 5 days.",
+            "explanation": "Up to 200 invoices with the same vendor and amount as one at most 5 days earlier.",
         }
     if "invoice" in q or "reconcil" in q:
         rows = _ro(

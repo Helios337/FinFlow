@@ -33,6 +33,7 @@ RECON_SEVERITY = {
     "MISSING_BANK_TRANSACTION": "HIGH",
     "CURRENCY_MISMATCH": "MEDIUM",
     "PARTIAL_PAYMENT": "MEDIUM",
+    "BANK_UNDERPAID": "HIGH",
     "WRONG_PAYEE": "MEDIUM",
     "LATE_PAYMENT": "MEDIUM",
 }
@@ -42,6 +43,7 @@ RECON_LABEL = {
     "MISSING_BANK_TRANSACTION": "Payment not in bank",
     "CURRENCY_MISMATCH": "Currency mismatch",
     "PARTIAL_PAYMENT": "Partial payment",
+    "BANK_UNDERPAID": "Bank paid less than recorded",
     "WRONG_PAYEE": "Wrong payee",
     "LATE_PAYMENT": "Late payment",
 }

@@ -3,7 +3,7 @@
 Implements the strict status priority (mutually exclusive):
   DUPLICATE > CURRENCY_MISMATCH > AMOUNT_MISMATCH > MISSING_BANK_TRANSACTION
   > PARTIAL_PAYMENT > MATCHED   (and MISSING_PAYMENT when no payment exists)
-With controls, WRONG_PAYEE > LATE_PAYMENT come just before MATCHED.
+With controls, BANK_UNDERPAID > WRONG_PAYEE > LATE_PAYMENT come just before MATCHED.
 
 Reads from CSVs (or DataFrames) and writes reconciliation_results.
 """
@@ -38,15 +38,16 @@ def _by(rows: list[dict], key: str) -> dict:
 
 
 def _duplicates(invoices: pd.DataFrame) -> dict:
-    """Invoice id -> id of another invoice with the same vendor, amount and currency,
-    dated at most DATE_WINDOW_DAYS apart. A monthly fee is therefore no duplicate."""
+    """Invoice id -> id of an earlier invoice with the same vendor, amount and currency,
+    dated at most DATE_WINDOW_DAYS before. A monthly fee is therefore no duplicate."""
     found = {}
-    rows = invoices.assign(day=pd.to_datetime(invoices["invoice_date"])).sort_values("day")
+    rows = invoices.assign(day=pd.to_datetime(invoices["invoice_date"])).sort_values(
+        "day", kind="stable"
+    )
     for _, same in rows.groupby(["vendor_id", "total_amount", "currency"], sort=False):
         pairs = list(zip(same["invoice_id"], same["day"], strict=True))
         for (first, day), (second, next_day) in pairwise(pairs):
             if (next_day - day).days <= C.DATE_WINDOW_DAYS:
-                found.setdefault(first, second)
                 found[second] = first
     return found
 
@@ -102,7 +103,7 @@ def reconcile(invoices, payments, bank, vendors=None, with_controls=False):
     def check(inv) -> dict:
         iid, cur, inv_total = inv["invoice_id"], str(inv["currency"]), float(inv["total_amount"])
         if iid in duplicate_of:
-            note = f"Same vendor and amount as invoice {duplicate_of[iid]}, dated within {C.DATE_WINDOW_DAYS} days."
+            note = f"Same vendor and amount as invoice {duplicate_of[iid]}, dated at most {C.DATE_WINDOW_DAYS} days before."
             return _row(iid, None, None, "DUPLICATE", 1.0, None, False, note)
         pays = pay_by_inv.get(iid)
         if not pays:
@@ -156,7 +157,7 @@ def reconcile(invoices, payments, bank, vendors=None, with_controls=False):
                 if abs(left - booked) > _tolerance(booked):
                     note = f"The bank paid out {left:,.2f} for reference {r}, not {booked:,.2f}"
                     note += f", in {len(rows)} debits." if len(rows) > 1 else "."
-                    status = "AMOUNT_MISMATCH" if left > booked else "MISSING_BANK_TRANSACTION"
+                    status = "AMOUNT_MISMATCH" if left > booked else "BANK_UNDERPAID"
                     return result(status, note, amount_diff=round(left - booked, 2))
         if payee:
             return result("WRONG_PAYEE", "")

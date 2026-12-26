@@ -15,7 +15,7 @@ import httpx
 import pandas as pd
 import pytest
 from db import get_engine as admin_engine
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from backend import db
@@ -226,6 +226,7 @@ def test_reconciling_shows_every_outcome_with_its_evidence(visitor):
         "DUPLICATE",
         "MISSING_BANK_TRANSACTION",
         "CURRENCY_MISMATCH",
+        "BANK_UNDERPAID",
         "WRONG_PAYEE",
         "LATE_PAYMENT",
     }
@@ -303,6 +304,20 @@ def test_the_vendor_list_joins_invoices_and_payments(visitor):
     own = browser.get("/api/ledger/reconciliation", params={"vendor_key": acme["vendor_key"]})
     assert own.json()["total"] == 3
     assert stranger.get("/api/ledger/vendors").json()["total"] == 0
+
+
+def test_a_session_without_a_workspace_sees_and_writes_nothing():
+    engine = create_engine(db.C.DB_APP_URL)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT current_workspace()")).scalar_one() is None
+        assert conn.execute(text("SELECT count(*) FROM public_payments")).scalar_one() == 0
+        with pytest.raises(DBAPIError, match="row-level security"):
+            conn.execute(
+                text("INSERT INTO case_events (case_id, event_type) VALUES (1, 'comment')")
+            )
+    engine.dispose()
+    with admin_engine().connect() as conn:
+        assert conn.execute(text("SELECT current_workspace()")).scalar_one() == "pipeline"
 
 
 def test_submitting_twice_at_once_keeps_one_result(visitor):

@@ -48,6 +48,7 @@ describe('labels', () => {
   })
   it('uses business labels for reconciliation codes', () => {
     expect(reconLabel('MISSING_BANK_TRANSACTION')).toBe('No bank debit')
+    expect(reconLabel('BANK_UNDERPAID')).toBe('Bank paid less')
     expect(reconLabel('SOMETHING_NEW')).toBe('Something New')
   })
 })

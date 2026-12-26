@@ -6,19 +6,20 @@ Bank transactions are signed: debits negative, credits positive.
 An invoice may have several payments, which are added up, and one bank debit may pay several invoices.
 
 ## Status priority (mutually exclusive)
-1. **DUPLICATE** - same vendor, amount and currency, dated at most 5 days apart.
+1. **DUPLICATE** - same vendor, amount and currency as an invoice dated at most 5 days earlier.
+   The earlier invoice is reconciled as usual.
 2. **CURRENCY_MISMATCH** - payment currency ≠ invoice currency.
 3. **AMOUNT_MISMATCH** - payment > invoice total + tolerance (overpayment).
    For pasted data also: the bank paid out more than was recorded for the reference.
 4. **MISSING_BANK_TRANSACTION** - payment has no bank debit by reference.
-   For pasted data also: the bank paid out less than was recorded for the reference.
 5. **PARTIAL_PAYMENT** - payment < invoice total − tolerance.
-6. **WRONG_PAYEE** - pasted data only: the bank counterparty is not the vendor (as C7, but shortened names and added words are accepted).
+6. **BANK_UNDERPAID** - pasted data only: the bank paid out less than was recorded for the reference.
+7. **WRONG_PAYEE** - pasted data only: the bank counterparty is not the vendor (as C7, but shortened names and added words are accepted).
    A debit that pays several vendors is not checked.
-7. **LATE_PAYMENT** - pasted data only: last payment more than 30 days after the due date.
+8. **LATE_PAYMENT** - pasted data only: last payment more than 30 days after the due date.
    A shorter delay is only noted.
-8. **MATCHED** - fully matched within tolerance.
-9. **MISSING_PAYMENT** - invoice has no payment record.
+9. **MATCHED** - fully matched within tolerance.
+10. **MISSING_PAYMENT** - invoice has no payment record.
 
 Tolerance: `max(0.5% of invoice total, 0.01)`.
 

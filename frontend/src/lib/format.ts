@@ -102,6 +102,7 @@ export const RECON_LABEL: Record<string, string> = {
   DUPLICATE: 'Duplicate',
   MISSING_BANK_TRANSACTION: 'No bank debit',
   CURRENCY_MISMATCH: 'Wrong currency',
+  BANK_UNDERPAID: 'Bank paid less',
   WRONG_PAYEE: 'Wrong payee',
   LATE_PAYMENT: 'Paid late',
 }

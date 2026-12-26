@@ -134,7 +134,7 @@ def test_the_bank_amount_is_compared_with_controls():
     paid = [("I1", 100.0, "R1")]
     for debits, status in (
         ([-100.0], "MATCHED"),
-        ([-90.0], "MISSING_BANK_TRANSACTION"),
+        ([-90.0], "BANK_UNDERPAID"),
         ([-100.0, -100.0], "AMOUNT_MISMATCH"),
     ):
         bank = [("R1", amount) for amount in debits]
@@ -146,7 +146,18 @@ def test_a_monthly_fee_is_not_a_duplicate():
     monthly = [("I1", "V", "2026-01-05", 100.0), ("I2", "V", "2026-02-05", 100.0)]
     assert set(one(monthly, [], []).values()) == {"MISSING_PAYMENT"}
     twice = [*monthly, ("I3", "V", "2026-02-08", 100.0)]
-    assert one(twice, [], []) == {"I1": "MISSING_PAYMENT", "I2": "DUPLICATE", "I3": "DUPLICATE"}
+    assert one(twice, [], []) == {
+        "I1": "MISSING_PAYMENT",
+        "I2": "MISSING_PAYMENT",
+        "I3": "DUPLICATE",
+    }
+
+
+def test_the_first_of_two_equal_invoices_is_reconciled():
+    # On the same day, the one listed first counts as the first.
+    copy = ("I2", *INVOICE[1:])
+    result = one([INVOICE, copy], [("I1", 100.0, "R1")], [("R1", -100.0)])
+    assert result == {"I1": "MATCHED", "I2": "DUPLICATE"}
 
 
 def test_a_payment_without_a_reference_is_not_in_the_bank():
