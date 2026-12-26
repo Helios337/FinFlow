@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Bot, Send, Sparkles, UserRound } from 'lucide-react'
+import { Bot, CornerDownRight, Send, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, PageHeader, Textarea } from '../components/ui'
 import { api } from '../lib/api'
@@ -19,12 +19,12 @@ function AnswerTable({ answer }: { answer: AIAnswer }) {
   const formats = columnFormats(answer.columns, answer.rows)
   return (
     // Short answers show in full; long ones scroll inside the card.
-    <div className={`overflow-auto rounded-lg border border-line ${answer.rows.length > 20 ? 'max-h-[32rem]' : ''}`}>
+    <div className={`overflow-auto rounded-md border border-line ${answer.rows.length > 20 ? 'max-h-[32rem]' : ''}`}>
       <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-surface-2">
+        <thead className="sticky top-0 bg-surface shadow-[0_1px_0_var(--color-line)]">
           <tr>
             {answer.columns.map((c) => (
-              <th key={c} scope="col" className={`whitespace-nowrap px-3 py-2 text-xs font-medium text-ink-3 ${formats[c].numeric ? 'text-right' : 'text-left'}`}>
+              <th key={c} scope="col" className={`whitespace-nowrap px-3 py-2 text-[0.8125rem] font-medium text-ink-3 ${formats[c].numeric ? 'text-right' : 'text-left'}`}>
                 {columnLabel(c)}
               </th>
             ))}
@@ -67,29 +67,34 @@ export function CopilotPage() {
     <>
       <PageHeader
         title="AI copilot"
-        description="Ask questions in plain English. Answers come from read-only SQL against the FinFlow database; the copilot never invents numbers and cannot change data."
+        description="Ask questions in plain English. Answers come from read-only SQL against the FinFlow database, so the copilot cannot change data and does not invent numbers."
       />
       <Card bodyClassName="p-0">
-        <div className="min-h-[420px] space-y-6 p-5">
+        <div className="min-h-[420px] space-y-7 p-5 sm:p-6">
           {history.length === 0 && !ask.isPending && (
-            <div className="py-8 text-center">
-              <div className="mx-auto mb-3 grid size-10 place-items-center rounded-full bg-accent-soft text-accent-ink"><Sparkles className="size-5" /></div>
-              <div className="text-sm font-medium text-ink">What would you like to know?</div>
-              <div className="mx-auto mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
+            <div className="max-w-2xl">
+              <h2 className="text-[0.9375rem] font-semibold text-ink">Try one of these questions</h2>
+              <p className="mt-1 text-sm text-ink-3">Or type your own below. Each answer shows the query it ran.</p>
+              <ul className="mt-4 border-t border-line">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => submit(s)} className="rounded-full border border-line px-3 py-1.5 text-xs text-ink-2 hover:border-line-strong hover:bg-surface-2 hover:text-ink">{s}</button>
+                  <li key={s} className="border-b border-line">
+                    <button onClick={() => submit(s)} className="group flex w-full items-center gap-2.5 px-1 py-2.5 text-left text-sm text-ink-2 transition-colors hover:text-ink">
+                      <CornerDownRight className="size-3.5 shrink-0 text-ink-3 group-hover:text-ink" aria-hidden />
+                      {s}
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           )}
           {history.map((a, i) => (
             <div key={i} className="space-y-3">
               <div className="flex gap-3">
-                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-ink-3"><UserRound className="size-4" /></span>
+                <span className="grid size-7 shrink-0 place-items-center rounded-md bg-surface-2 text-ink-3"><UserRound className="size-4" aria-hidden /></span>
                 <div className="pt-1 text-sm font-medium text-ink">{a.question}</div>
               </div>
               <div className="flex gap-3">
-                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-ink"><Bot className="size-4" /></span>
+                <span className="grid size-7 shrink-0 place-items-center rounded-md bg-ink text-canvas"><Bot className="size-4" aria-hidden /></span>
                 <div className="min-w-0 flex-1 space-y-3">
                   <div className="flex items-center gap-2">
                     <Badge tone={a.mode === 'llm' ? 'accent' : 'neutral'}>{a.mode === 'llm' ? 'AI-generated SQL' : 'Built-in query'}</Badge>
@@ -97,13 +102,13 @@ export function CopilotPage() {
                   </div>
                   {a.explanation && <p className="text-sm text-ink">{a.explanation}</p>}
                   {a.error && <p className="text-xs text-ink-3">{a.error}</p>}
-                  {a.sql && a.sql !== '<rule-based>' && <pre className="overflow-x-auto rounded-lg bg-surface-2 p-3 text-xs text-ink-2">{a.sql}</pre>}
+                  {a.sql && a.sql !== '<rule-based>' && <pre className="overflow-x-auto rounded-md bg-surface-2 p-3 text-xs leading-relaxed text-ink-2">{a.sql}</pre>}
                   {a.rows.length > 0 && <AnswerTable answer={a} />}
                 </div>
               </div>
             </div>
           ))}
-          {ask.isPending && <div className="flex items-center gap-3 text-sm text-ink-3"><Bot className="size-4 animate-pulse" /> Querying the database...</div>}
+          {ask.isPending && <div role="status" className="flex items-center gap-3 text-sm text-ink-3"><Bot className="size-4 animate-pulse" aria-hidden /> Querying the database...</div>}
           {ask.error && <p className="text-sm text-critical-ink">{(ask.error as Error).message}</p>}
           <div ref={end} />
         </div>
@@ -117,7 +122,7 @@ export function CopilotPage() {
             aria-label="Question"
             className="resize-none"
           />
-          <Button type="submit" variant="primary" disabled={question.trim().length < 3} loading={ask.isPending}><Send className="size-4" /> Ask</Button>
+          <Button type="submit" variant="primary" disabled={question.trim().length < 3} loading={ask.isPending}><Send className="size-4" aria-hidden /> Ask</Button>
         </form>
       </Card>
     </>

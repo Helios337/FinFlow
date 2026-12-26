@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { SearchInput } from '../components/filters'
-import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, Select, SeverityBadge, Tabs } from '../components/ui'
+import { Card, DataTable, ErrorState, PageHeader, Pagination, RefText, Select, SeverityBadge, Tabs, Toolbar } from '../components/ui'
 import { cn } from '../lib/cn'
 import { api } from '../lib/api'
 import { money, num, titleCase } from '../lib/format'
@@ -23,11 +23,11 @@ export function ControlsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="ERP ledger - synthetic"
         title="Controls & anomalies"
+        meta="ERP ledger, synthetic data"
         description="Eight automated financial controls (C1-C8) and explainable anomaly detection, evaluated on every pipeline run."
       />
-      <div className="mb-5">
+      <div className="mb-6">
         <Tabs value={f.tab} onChange={(tab) => setF({ tab, rule_id: '', severity: '', anomaly_type: '', q: '' })} tabs={[{ value: 'controls', label: 'Controls' }, { value: 'anomalies', label: 'Anomalies' }]} />
       </div>
       {f.tab === 'controls' ? <ControlsTab f={f} setF={setF} /> : <AnomaliesTab f={f} setF={setF} />}
@@ -51,26 +51,28 @@ function ControlsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
   })
   return (
     <>
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-6 overflow-hidden rounded-lg border border-line bg-surface">
+      <div className="-mr-px -mb-px grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
         {summary?.map((c) => (
           <button
             key={c.rule_id}
             onClick={() => setF({ rule_id: f.rule_id === c.rule_id ? '' : c.rule_id })}
             aria-pressed={f.rule_id === c.rule_id}
-            className={cn('flex flex-col rounded-xl border bg-surface p-4 text-left shadow-xs hover:border-line-strong', f.rule_id === c.rule_id ? 'border-accent ring-2 ring-accent/20' : 'border-line')}
+            className={cn('flex flex-col border-r border-b border-line p-4 text-left transition-colors', f.rule_id === c.rule_id ? 'bg-surface-2 shadow-[inset_0_-2px_0_var(--color-ink)]' : 'hover:bg-surface-2')}
           >
             <div className="flex w-full items-center justify-between">
-              <Badge>{c.rule_id}</Badge>
+              <RefText>{c.rule_id}</RefText>
               {c.severity && c.count > 0 && <SeverityBadge severity={c.severity} />}
             </div>
-            <div className="mt-2 text-sm font-medium text-ink">{c.name}</div>
+            <div className="mt-2.5 text-sm font-medium text-ink">{c.name}</div>
             <div className="text-xs text-ink-3">{CONTROL_DESC[c.rule_id]}</div>
-            <div className="tabular mt-auto pt-2 text-xl font-semibold text-ink">{num(c.count)} <span className="text-xs font-normal text-ink-3">violations</span></div>
+            <div className="mt-auto pt-3 text-xl font-semibold leading-none text-ink">{num(c.count)} <span className="text-xs font-normal text-ink-3">{c.count === 1 ? 'violation' : 'violations'}</span></div>
           </button>
         ))}
       </div>
+      </div>
       <Card bodyClassName="p-0">
-        <div className="px-4 py-3"><SearchInput value={search} onChange={setSearch} placeholder="Search entity or description" /></div>
+        <Toolbar><SearchInput value={search} onChange={setSearch} placeholder="Search entity or description" /></Toolbar>
         {error ? <div className="p-4"><ErrorState error={error} /></div> : (
           <>
             <DataTable
@@ -78,7 +80,7 @@ function ControlsTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
               loading={!data}
               rowKey={(r: any) => r.id}
               columns={[
-                { key: 'rule', header: 'Control', cell: (r: any) => <Badge>{r.rule_id}</Badge> },
+                { key: 'rule', header: 'Control', cell: (r: any) => <RefText>{r.rule_id}</RefText> },
                 { key: 'entity', header: 'Entity', cell: (r: any) => <span className="tabular font-medium text-ink">{r.entity_id}</span> },
                 { key: 'type', header: 'Type', cell: (r: any) => <span className="text-ink-2">{titleCase(r.entity_type)}</span> },
                 { key: 'desc', header: 'Description', wrap: true, cell: (r: any) => <span className="text-ink-2">{r.description}</span> },
@@ -103,7 +105,7 @@ function AnomaliesTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
   })
   return (
     <Card bodyClassName="p-0">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+      <Toolbar>
         <SearchInput value={search} onChange={setSearch} placeholder="Search transaction or reason" />
         <Select label="Method" value={f.anomaly_type} onChange={(v) => setF({ anomaly_type: v })} options={[
           { value: '', label: 'All methods' },
@@ -112,7 +114,7 @@ function AnomaliesTab({ f, setF }: { f: F; setF: (p: Partial<F>) => void }) {
           { value: 'vendor_baseline_exceed', label: 'Vendor baseline' },
         ]} />
         <Select label="Severity" value={f.severity} onChange={(v) => setF({ severity: v })} options={[{ value: '', label: 'All severities' }, { value: 'HIGH', label: 'High' }, { value: 'MEDIUM', label: 'Medium' }]} />
-      </div>
+      </Toolbar>
       {error ? <div className="p-4"><ErrorState error={error} /></div> : (
         <>
           <DataTable

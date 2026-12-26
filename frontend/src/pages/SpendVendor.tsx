@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { BarList, ChartCard, ColumnChart } from '../components/charts'
-import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RowLink, SeverityBadge, Skeleton, StatTile, StatusBadge } from '../components/ui'
+import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RefText, RowLink, SeverityBadge, Skeleton, StatTile, StatusBadge, Tiles } from '../components/ui'
 import { api } from '../lib/api'
 import { date, money, month, num } from '../lib/format'
 import type { Finding, Page, PublicPayment } from '../lib/types'
@@ -38,19 +38,19 @@ export function SpendVendorPage() {
   if (!v) return <Skeleton className="h-96" />
   return (
     <>
-      <Link to="/spend" className="mb-4 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink"><ArrowLeft className="size-4" /> Spend audit</Link>
+      <Link to="/spend" className="mb-5 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink"><ArrowLeft className="size-4" /> Spend audit</Link>
       <PageHeader
-        eyebrow="City of Chicago vendor (real data)"
         title={v.name}
+        meta="City of Chicago vendor, real payments"
         description={v.name_variants.length > 1 ? `Also paid as: ${v.name_variants.filter((n) => n !== v.name).join(', ')}` : `Paid ${date(v.first_date)} - ${date(v.last_date)}`}
       />
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+      <Tiles className="grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <StatTile label="Total paid" value={money(v.total, 'USD', { compact: true })} hint={`${num(v.payments)} payments`} />
         <StatTile label="Median payment" value={money(v.median, 'USD')} hint={`Mean ${money(v.average, 'USD', { compact: true })}`} />
         <StatTile label="Contracts" value={num(v.contracts)} />
         <StatTile label="Direct vouchers" value={money(v.direct_voucher_spend ?? 0, 'USD', { compact: true })} hint="Non-contract spend" />
         <StatTile label="Audit findings" value={num(v.findings.length)} tone={v.findings.some((f) => f.severity === 'HIGH') ? 'critical' : 'default'} />
-      </div>
+      </Tiles>
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartCard
           className="xl:col-span-2"
@@ -69,7 +69,7 @@ export function SpendVendorPage() {
             rowKey={(f) => f.finding_key}
             rowTarget={(f) => (f.case_id ? { to: `/cases/${f.case_id}` } : undefined)}
             columns={[
-              { key: 'rule', header: 'Rule', cell: (f) => <Badge>{f.rule_id}</Badge> },
+              { key: 'rule', header: 'Rule', cell: (f) => <RefText>{f.rule_id}</RefText> },
               { key: 'reason', header: 'Reason', wrap: true, cell: (f) => <span className="line-clamp-2 max-w-2xl text-ink-2">{f.reason}</span> },
               { key: 'sev', header: 'Severity', cell: (f) => <SeverityBadge severity={f.severity} /> },
               { key: 'exp', header: 'Value at issue', align: 'right', cell: (f) => money(f.exposure, 'USD') },

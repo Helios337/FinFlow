@@ -1,4 +1,4 @@
-import { AlertOctagon } from 'lucide-react'
+import { OctagonAlert } from 'lucide-react'
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router'
 import { Button } from './ui'
 
@@ -15,8 +15,8 @@ export function RouteError() {
   if (import.meta.env.DEV) console.error(error)
   return (
     <div role="alert" className="mx-auto mt-16 max-w-md text-center">
-      <AlertOctagon className="mx-auto size-8 text-critical-ink" aria-hidden />
-      <h1 className="mt-3 text-lg font-semibold text-ink">
+      <OctagonAlert className="mx-auto size-8 text-critical-ink" aria-hidden />
+      <h1 className="title mt-3 text-lg text-ink">
         {staleBuild ? 'FinFlow was updated' : 'This page hit an error'}
       </h1>
       <p className="mt-1 text-sm text-ink-2">
@@ -25,7 +25,7 @@ export function RouteError() {
       {!staleBuild && <p className="mt-2 break-words font-mono text-xs text-ink-3">{message}</p>}
       <div className="mt-5 flex justify-center gap-2">
         <Button onClick={() => window.location.reload()}>Reload</Button>
-        <Link to="/" className="inline-flex items-center rounded-lg px-3 text-sm font-medium text-accent-ink hover:underline">
+        <Link to="/" className="inline-flex items-center rounded-md px-3 text-sm font-medium text-accent-ink hover:underline">
           Go to overview
         </Link>
       </div>

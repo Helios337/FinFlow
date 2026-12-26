@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Bot,
   Building2,
-  FileWarning,
   GitCompareArrows,
   Inbox,
   LayoutDashboard,
@@ -25,10 +24,10 @@ const NAV = [
     { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
     { to: '/cases', label: 'Exception cases', icon: Inbox, badge: 'mine' as const },
   ] },
-  { group: 'Real data - City of Chicago', items: [
+  { group: 'City of Chicago · real data', items: [
     { to: '/spend', label: 'Spend audit', icon: Landmark },
   ] },
-  { group: 'ERP ledger - synthetic', items: [
+  { group: 'ERP ledger · synthetic', items: [
     { to: '/reconciliation', label: 'Reconciliation', icon: GitCompareArrows },
     { to: '/controls', label: 'Controls & anomalies', icon: ShieldAlert },
     { to: '/vendors', label: 'Vendors', icon: Building2 },
@@ -74,13 +73,13 @@ export function Layout() {
 
   return (
     <div className="flex h-full flex-col lg:flex-row">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-canvas px-4 lg:hidden">
         <button
           onClick={() => setNavOpen(true)}
           aria-label="Open navigation"
           aria-expanded={navOpen}
           aria-controls="app-sidebar"
-          className="grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink"
+          className="grid size-9 place-items-center rounded-md text-ink-2 hover:bg-surface-2 hover:text-ink"
         >
           <Menu className="size-5" aria-hidden />
         </button>
@@ -92,26 +91,26 @@ export function Layout() {
       <aside
         id="app-sidebar"
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-line bg-surface transition-[transform,visibility]',
+          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-line bg-canvas transition-[transform,visibility]',
           'lg:visible lg:static lg:translate-x-0',
           // Invisible, not only off-screen: the keyboard must not walk through it.
           navOpen ? 'translate-x-0 shadow-xl' : 'invisible -translate-x-full',
         )}
       >
-        <div className="flex h-14 items-center justify-between border-b border-line px-5">
+        <div className="flex h-16 items-center justify-between px-5">
           <Brand />
           <button
             onClick={() => setNavOpen(false)}
             aria-label="Close navigation"
-            className="grid size-8 place-items-center rounded-lg text-ink-3 hover:bg-surface-2 hover:text-ink lg:hidden"
+            className="grid size-8 place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink lg:hidden"
           >
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main">
+        <nav className="flex-1 space-y-6 overflow-y-auto px-3 pt-2 pb-4" aria-label="Main">
           {NAV.map((section) => (
             <div key={section.group}>
-              <div className="mb-1 px-2 text-[11px] font-medium uppercase tracking-wide text-ink-3">
+              <div className="mb-1.5 px-2.5 text-xs text-ink-3">
                 {section.group}
               </div>
               <ul className="space-y-0.5">
@@ -122,15 +121,17 @@ export function Layout() {
                       end={'end' in item ? item.end : false}
                       className={({ isActive }) =>
                         cn(
-                          'flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors',
-                          isActive ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink-2 hover:bg-surface-2 hover:text-ink',
+                          'flex items-center gap-2.5 rounded-md px-2.5 py-[0.4375rem] text-[0.9375rem] transition-colors',
+                          isActive
+                            ? 'bg-surface font-medium text-ink shadow-[0_0_0_1px_var(--color-line)]'
+                            : 'text-ink-2 hover:bg-ink/[0.04] hover:text-ink',
                         )
                       }
                     >
-                      <item.icon className="size-4" aria-hidden />
+                      <item.icon className="size-4 shrink-0 opacity-80" aria-hidden />
                       <span className="flex-1">{item.label}</span>
                       {'badge' in item && stats && stats.mine > 0 && (
-                        <span className="tabular rounded-full bg-accent px-1.5 text-[11px] font-medium text-white dark:text-canvas" title="Open cases assigned to you">
+                        <span className="tabular min-w-5 rounded bg-ink px-1 text-center text-[0.6875rem] font-semibold leading-[1.125rem] text-canvas" title="Open cases assigned to you">
                           {stats.mine}
                         </span>
                       )}
@@ -141,15 +142,15 @@ export function Layout() {
             </div>
           ))}
         </nav>
-        <div className="border-t border-line p-3">
-          <label className="mb-1 block px-1 text-[11px] font-medium uppercase tracking-wide text-ink-3" htmlFor="acting-as">
+        <div className="border-t border-line px-3 pt-3 pb-4">
+          <label className="mb-1.5 block px-1 text-xs text-ink-3" htmlFor="acting-as">
             Acting as
           </label>
           <select
             id="acting-as"
             value={user?.id ?? ''}
             onChange={(e) => switchUser(Number(e.target.value))}
-            className="h-9 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink"
+            className="h-9 w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-ink"
           >
             {users.map((u) => (
               <option key={u.id} value={u.id}>
@@ -157,14 +158,14 @@ export function Layout() {
               </option>
             ))}
           </select>
-          <p className="mt-1.5 px-1 text-[11px] leading-snug text-ink-3">
+          <p className="mt-1.5 px-1 text-xs leading-snug text-ink-3">
             Demo identity for role checks. Not authentication.
           </p>
           <button
             onClick={toggleTheme}
-            className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-ink-2 hover:bg-surface-2 hover:text-ink"
+            className="mt-2 flex w-full items-center gap-2 rounded-md px-1 py-1.5 text-sm text-ink-2 hover:text-ink"
           >
-            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            {theme === 'dark' ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
             {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>
         </div>
@@ -174,7 +175,7 @@ export function Layout() {
         onScroll={(e) => scrolled.current.set(pathname, e.currentTarget.scrollTop)}
         className="min-w-0 flex-1 overflow-y-auto"
       >
-        <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+        <div className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
           <Outlet />
         </div>
       </main>
@@ -184,13 +185,11 @@ export function Layout() {
 
 function Brand() {
   return (
-    <div className="flex items-center gap-2.5">
-      <div className="grid size-7 place-items-center rounded-lg bg-accent text-white dark:text-canvas">
-        <FileWarning className="size-4" aria-hidden />
-      </div>
+    <div className="flex items-center gap-2.5 leading-tight">
+      <img src="/favicon.svg" alt="" className="size-8" />
       <div>
-        <div className="text-sm font-semibold leading-tight">FinFlow</div>
-        <div className="text-[11px] leading-tight text-ink-3">Exception management</div>
+        <div className="title text-[1.0625rem] text-ink">FinFlow</div>
+        <div className="text-xs text-ink-3">Exception management</div>
       </div>
     </div>
   )
