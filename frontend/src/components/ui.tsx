@@ -1,12 +1,19 @@
 import {
-  AlertOctagon,
-  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
+  Circle,
+  CircleCheck,
   CircleDot,
+  CircleEllipsis,
+  CircleSlash,
   Inbox,
-  Info,
   Loader2,
+  Minus,
+  OctagonAlert,
+  TriangleAlert,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
@@ -21,19 +28,20 @@ export function PageHeader({
   title,
   description,
   actions,
-  eyebrow,
+  meta,
 }: {
   title: ReactNode
   description?: ReactNode
   actions?: ReactNode
-  eyebrow?: ReactNode
+  /** Scope line under the title: identifiers, data source, period. */
+  meta?: ReactNode
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
-        {eyebrow && <div className="mb-1 text-xs font-medium text-ink-3">{eyebrow}</div>}
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{title}</h1>
-        {description && <p className="mt-1 max-w-3xl text-sm text-ink-2">{description}</p>}
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="min-w-0 max-w-3xl">
+        <h1 className="title text-[1.625rem] leading-tight text-ink">{title}</h1>
+        {meta && <div className="mt-1.5 text-sm text-ink-3">{meta}</div>}
+        {description && <div className="mt-2 text-[0.9375rem] leading-relaxed text-ink-2">{description}</div>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
@@ -55,58 +63,78 @@ export function Card({
   actions?: ReactNode
   bodyClassName?: string
 }) {
+  const header = title || actions
   return (
-    <section className={cn('rounded-xl border border-line bg-surface shadow-xs', className)}>
-      {(title || actions) && (
-        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
+    <section className={cn('min-w-0 rounded-lg border border-line bg-surface', className)}>
+      {header && (
+        <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
           <div className="min-w-0">
-            {title && <h2 className="text-sm font-semibold text-ink">{title}</h2>}
-            {subtitle && <p className="mt-0.5 text-xs text-ink-3">{subtitle}</p>}
+            {title && <h2 className="text-[0.9375rem] font-semibold text-ink">{title}</h2>}
+            {subtitle && <p className="mt-0.5 text-[0.8125rem] text-ink-3">{subtitle}</p>}
           </div>
           {actions}
         </header>
       )}
-      <div className={bodyClassName ?? 'p-5'}>{children}</div>
+      <div className={bodyClassName ?? (header ? 'px-5 pb-5' : 'p-5')}>{children}</div>
     </section>
   )
 }
 
+/**
+ * A ruled strip of related figures: one panel, hairlines between cells.
+ * Cells wrap freely; the negative margin hides the outer rules of the last
+ * row and column so an incomplete row never shows a stray line.
+ */
+export function Tiles({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className="overflow-hidden rounded-lg border border-line bg-surface">
+      <div className={cn('-mr-px -mb-px grid', className)}>{children}</div>
+    </div>
+  )
+}
+
+const TONE_TEXT = {
+  default: 'text-ink',
+  critical: 'text-critical-ink',
+  good: 'text-good-ink',
+  warning: 'text-warning-ink',
+}
+
+/** One figure in a <Tiles> strip. Pass `to` to make the whole cell a link. */
 export function StatTile({
   label,
   value,
   hint,
   tone = 'default',
-  icon,
+  to,
 }: {
   label: string
   value: ReactNode
   hint?: ReactNode
-  tone?: 'default' | 'critical' | 'good' | 'warning'
-  icon?: ReactNode
+  tone?: keyof typeof TONE_TEXT
+  to?: string
 }) {
-  return (
-    <div className="rounded-xl border border-line bg-surface p-4 shadow-xs">
-      <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink-3">
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-2 text-[0.8125rem] text-ink-2">
         <span className="truncate" title={label}>{label}</span>
-        {icon && <span className="shrink-0 text-ink-3">{icon}</span>}
+        {to && <ChevronRight className="size-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />}
       </div>
-      <div
-        className={cn(
-          'tabular mt-2 text-2xl font-semibold tracking-tight',
-          tone === 'critical' && 'text-critical-ink',
-          tone === 'good' && 'text-good-ink',
-          tone === 'warning' && 'text-warning-ink',
-          tone === 'default' && 'text-ink',
-        )}
-      >
-        {value}
-      </div>
-      {hint && <div className="mt-1 truncate text-xs text-ink-3">{hint}</div>}
-    </div>
+      <div className={cn('mt-1.5 text-[1.625rem] font-semibold leading-none', TONE_TEXT[tone])}>{value}</div>
+      {hint && <div className="mt-2 truncate text-xs text-ink-3">{hint}</div>}
+    </>
+  )
+  const cell = 'block min-w-0 border-r border-b border-line px-4 py-3.5'
+  return to ? (
+    <Link to={to} className={cn(cell, 'group transition-colors hover:bg-surface-2')}>
+      {body}
+    </Link>
+  ) : (
+    <div className={cell}>{body}</div>
   )
 }
 
-/* ------------------------------------------------------------------ badges */
+/* ------------------------------------------------------------------ labels */
 
 export function Badge({
   children,
@@ -120,13 +148,13 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset',
-        tone === 'neutral' && 'bg-surface-2 text-ink-2 ring-line',
-        tone === 'accent' && 'bg-accent-soft text-accent-ink ring-accent/20',
-        tone === 'critical' && 'bg-critical-soft text-critical-ink ring-critical/20',
-        tone === 'serious' && 'bg-serious-soft text-serious-ink ring-serious/25',
-        tone === 'good' && 'bg-good-soft text-good-ink ring-good/20',
-        tone === 'warning' && 'bg-warning-soft text-warning-ink ring-warning-ink/20',
+        'inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium',
+        tone === 'neutral' && 'bg-surface-2 text-ink-2',
+        tone === 'accent' && 'bg-accent-soft text-accent-ink',
+        tone === 'critical' && 'bg-critical-soft text-critical-ink',
+        tone === 'serious' && 'bg-serious-soft text-serious-ink',
+        tone === 'good' && 'bg-good-soft text-good-ink',
+        tone === 'warning' && 'bg-warning-soft text-warning-ink',
         className,
       )}
     >
@@ -135,36 +163,43 @@ export function Badge({
   )
 }
 
-const SEVERITY: Record<Severity, { tone: 'critical' | 'serious' | 'neutral'; icon: ReactNode; label: string }> = {
-  HIGH: { tone: 'critical', icon: <AlertOctagon className="size-3" aria-hidden />, label: 'High' },
-  MEDIUM: { tone: 'serious', icon: <AlertTriangle className="size-3" aria-hidden />, label: 'Medium' },
-  LOW: { tone: 'neutral', icon: <Info className="size-3" aria-hidden />, label: 'Low' },
+/** A short identifier such as a rule or control id, set as plain figures. */
+export function RefText({ children, className }: { children: ReactNode; className?: string }) {
+  return <span className={cn('tabular whitespace-nowrap font-medium text-ink-2', className)}>{children}</span>
+}
+
+/* Severity reads by shape first (octagon, triangle, dash), color second. */
+const SEVERITY: Record<Severity, { className: string; icon: ReactNode; label: string }> = {
+  HIGH: { className: 'text-critical-ink', icon: <OctagonAlert className="size-3.5" aria-hidden />, label: 'High' },
+  MEDIUM: { className: 'text-serious-ink', icon: <TriangleAlert className="size-3.5" aria-hidden />, label: 'Medium' },
+  LOW: { className: 'text-ink-3', icon: <Minus className="size-3.5" aria-hidden />, label: 'Low' },
 }
 
 export function SeverityBadge({ severity }: { severity: Severity }) {
   const s = SEVERITY[severity]
   return (
-    <Badge tone={s.tone}>
+    <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-[0.8125rem] font-medium', s.className)}>
       {s.icon}
       {s.label}
-    </Badge>
+    </span>
   )
 }
 
-const STATUS_TONE: Record<CaseStatus, 'neutral' | 'accent' | 'warning' | 'good'> = {
-  open: 'neutral',
-  in_review: 'accent',
-  pending_approval: 'warning',
-  resolved: 'good',
-  dismissed: 'neutral',
+const STATUS: Record<CaseStatus, { icon: ReactNode; className: string }> = {
+  open: { icon: <Circle className="size-3.5" aria-hidden />, className: 'text-ink-2' },
+  in_review: { icon: <CircleDot className="size-3.5" aria-hidden />, className: 'text-accent-ink' },
+  pending_approval: { icon: <CircleEllipsis className="size-3.5" aria-hidden />, className: 'text-warning-ink' },
+  resolved: { icon: <CircleCheck className="size-3.5" aria-hidden />, className: 'text-good-ink' },
+  dismissed: { icon: <CircleSlash className="size-3.5" aria-hidden />, className: 'text-ink-3' },
 }
 
 export function StatusBadge({ status }: { status: CaseStatus }) {
+  const s = STATUS[status]
   return (
-    <Badge tone={STATUS_TONE[status]} className={status === 'dismissed' ? 'line-through decoration-ink-3/60' : ''}>
-      <CircleDot className="size-3" aria-hidden />
+    <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-[0.8125rem]', s.className)}>
+      {s.icon}
       {STATUS_LABEL[status]}
-    </Badge>
+    </span>
   )
 }
 
@@ -194,12 +229,12 @@ export function Button({ variant = 'secondary', size = 'md', loading, className,
       {...rest}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3.5 text-sm',
-        variant === 'primary' && 'bg-accent text-white shadow-xs hover:bg-accent-ink dark:text-canvas dark:hover:bg-accent-ink',
-        variant === 'secondary' && 'border border-line-strong bg-surface text-ink shadow-xs hover:bg-surface-2',
+        'inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+        size === 'sm' ? 'h-8 px-2.5 text-[0.8125rem]' : 'h-9 px-3.5 text-sm',
+        variant === 'primary' && 'bg-ink text-canvas hover:bg-ink/85',
+        variant === 'secondary' && 'border border-line-strong bg-surface text-ink hover:bg-surface-2',
         variant === 'ghost' && 'text-ink-2 hover:bg-surface-2 hover:text-ink',
-        variant === 'danger' && 'border border-critical/30 bg-surface text-critical-ink hover:bg-critical-soft',
+        variant === 'danger' && 'border border-critical/35 bg-surface text-critical-ink hover:bg-critical-soft',
         className,
       )}
     >
@@ -210,7 +245,7 @@ export function Button({ variant = 'secondary', size = 'md', loading, className,
 }
 
 const fieldClass =
-  'h-9 rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink shadow-xs placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20'
+  'h-9 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20'
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cn(fieldClass, props.className)} />
@@ -253,7 +288,7 @@ export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement
     <textarea
       {...props}
       className={cn(
-        'w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink shadow-xs placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20',
+        'w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20',
         props.className,
       )}
     />
@@ -271,7 +306,7 @@ export function Tabs<T extends string>({
 }) {
   return (
     // Scrolls sideways on narrow screens instead of wrapping labels or widening the page.
-    <div role="tablist" className="no-scrollbar flex gap-1 overflow-x-auto border-b border-line">
+    <div role="tablist" className="no-scrollbar flex gap-5 overflow-x-auto border-b border-line">
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -279,18 +314,21 @@ export function Tabs<T extends string>({
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
           className={cn(
-            'flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-            value === t.value ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink',
+            '-mb-px flex shrink-0 items-baseline gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-sm transition-colors',
+            value === t.value ? 'border-ink font-medium text-ink' : 'border-transparent text-ink-3 hover:text-ink',
           )}
         >
           {t.label}
-          {t.count !== undefined && (
-            <span className="tabular rounded-full bg-surface-2 px-1.5 text-xs text-ink-2">{t.count.toLocaleString('en-US')}</span>
-          )}
+          {t.count !== undefined && <span className="tabular text-xs font-normal text-ink-3">{t.count.toLocaleString('en-US')}</span>}
         </button>
       ))}
     </div>
   )
+}
+
+/** Shared controls for the list below: search, filters, live status. */
+export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('flex flex-wrap items-center gap-2 border-b border-line px-4 py-3', className)}>{children}</div>
 }
 
 /* ------------------------------------------------------------------ table */
@@ -373,7 +411,7 @@ export function DataTable<T>({
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-line bg-surface-2/60">
+          <tr className="border-b border-line">
             {selection && (
               <th scope="col" className="relative w-11 min-w-11">
                 <RowCheckbox label="Select all on this page" checked={allSelected} partly={selectedRows > 0 && !allSelected} onChange={(on) => select(rows ?? [], on)} />
@@ -382,13 +420,14 @@ export function DataTable<T>({
             {columns.map((c) => {
               const active = sort?.replace('-', '') === c.sortKey
               const desc = sort?.startsWith('-')
+              const SortIcon = active ? (desc ? ArrowDown : ArrowUp) : ArrowUpDown
               return (
                 <th
                   key={c.key}
                   scope="col"
                   aria-sort={active ? (desc ? 'descending' : 'ascending') : undefined}
                   className={cn(
-                    'whitespace-nowrap px-4 py-2.5 text-xs font-medium text-ink-3',
+                    'whitespace-nowrap px-4 py-2.5 text-[0.8125rem] font-medium text-ink-3',
                     c.align === 'right' ? 'text-right' : 'text-left',
                   )}
                 >
@@ -398,7 +437,7 @@ export function DataTable<T>({
                       onClick={() => onSort(active && desc ? c.sortKey! : `-${c.sortKey}`)}
                     >
                       {c.header}
-                      <span aria-hidden className="text-[10px]">{active ? (desc ? '▼' : '▲') : '↕'}</span>
+                      <SortIcon className={cn('size-3', !active && 'opacity-50')} aria-hidden />
                     </button>
                   ) : (
                     c.header
@@ -414,7 +453,7 @@ export function DataTable<T>({
                 <tr key={i} className="border-b border-line last:border-0">
                   {selection && <td />}
                   {columns.map((c) => (
-                    <td key={c.key} className="px-4 py-3">
+                    <td key={c.key} className="px-4 py-3.5">
                       <Skeleton className="h-4 w-full max-w-40" />
                     </td>
                   ))}
@@ -430,8 +469,8 @@ export function DataTable<T>({
                     onClick={open && ((e) => { if (!(e.target as Element).closest('a, button, label')) open() })}
                     className={cn(
                       'border-b border-line last:border-0',
-                      open && 'cursor-pointer',
-                      selected ? 'bg-accent-soft' : open && 'hover:bg-surface-2/70',
+                      open && 'cursor-pointer transition-colors',
+                      selected ? 'bg-accent-soft' : open && 'hover:bg-surface-2',
                     )}
                   >
                     {selection && (
@@ -443,7 +482,7 @@ export function DataTable<T>({
                       <td
                         key={c.key}
                         className={cn(
-                          'px-4 py-2.5 align-middle',
+                          'px-4 py-3 align-middle',
                           !(c.wrap ?? i === 0) && 'whitespace-nowrap',
                           c.align === 'right' && 'tabular text-right',
                           c.className,
@@ -480,7 +519,7 @@ export function Pagination({ page, data, onPage }: { page: number; data: Page<un
     bar.current?.closest('section')?.scrollIntoView({ block: 'start' })
   }
   return (
-    <div ref={bar} className="flex items-center justify-between border-t border-line px-4 py-2.5 text-xs text-ink-3">
+    <div ref={bar} className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[0.8125rem] text-ink-3">
       <span className="tabular">
         {from.toLocaleString()}-{to.toLocaleString()} of {total.toLocaleString()}
       </span>
@@ -508,7 +547,7 @@ export function Skeleton({ className }: { className?: string }) {
 export function EmptyState({ title, description, icon }: { title: string; description?: string; icon?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-3 rounded-full bg-surface-2 p-3 text-ink-3">{icon ?? <Inbox className="size-5" />}</div>
+      <div className="mb-3 text-ink-3">{icon ?? <Inbox className="size-5" aria-hidden />}</div>
       <div className="text-sm font-medium text-ink">{title}</div>
       {description && <div className="mt-1 max-w-sm text-sm text-ink-3">{description}</div>}
     </div>
@@ -518,9 +557,9 @@ export function EmptyState({ title, description, icon }: { title: string; descri
 export function ErrorState({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : 'Something went wrong.'
   return (
-    <div role="alert" className="rounded-xl border border-critical/30 bg-critical-soft p-4 text-sm text-critical-ink">
+    <div role="alert" className="rounded-lg border border-critical/30 bg-critical-soft p-4 text-sm text-critical-ink">
       <div className="flex items-center gap-2 font-medium">
-        <AlertOctagon className="size-4" /> Could not load data
+        <OctagonAlert className="size-4" aria-hidden /> Could not load data
       </div>
       <div className="mt-1">{message}</div>
     </div>
@@ -557,15 +596,15 @@ export function Dialog({
     <dialog
       ref={ref}
       onClose={onClose}
-      className="m-auto w-full max-w-lg rounded-xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/40"
+      className="m-auto w-full max-w-lg rounded-lg border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/45"
     >
-      <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h2 className="text-sm font-semibold">{title}</h2>
+      <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+        <h2 className="title text-base">{title}</h2>
         <button onClick={onClose} aria-label="Close" className="rounded p-1 text-ink-3 hover:bg-surface-2 hover:text-ink">
           <X className="size-4" />
         </button>
       </div>
-      <div className="space-y-4 px-5 py-4">{children}</div>
+      <div className="space-y-4 px-5 pt-2 pb-5">{children}</div>
       {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
     </dialog>
   )
@@ -574,7 +613,7 @@ export function Dialog({
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-medium text-ink-2">{label}</span>
+      <span className="mb-1.5 block text-[0.8125rem] font-medium text-ink-2">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-ink-3">{hint}</span>}
     </label>
@@ -583,11 +622,11 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 
 export function KeyValue({ items }: { items: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-2 text-sm">
+    <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 text-sm [&>div:last-child>*]:border-b-0">
       {items.map(([k, v]) => (
         <div key={k} className="contents">
-          <dt className="text-ink-3">{k}</dt>
-          <dd className="min-w-0 break-words text-ink">{v}</dd>
+          <dt className="border-b border-line py-2 text-ink-3">{k}</dt>
+          <dd className="min-w-0 break-words border-b border-line py-2 text-ink">{v}</dd>
         </div>
       ))}
     </dl>

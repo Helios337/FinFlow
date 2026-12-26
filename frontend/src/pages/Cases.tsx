@@ -16,6 +16,7 @@ import {
   SourceBadge,
   StatusBadge,
   Tabs,
+  Toolbar,
   type Column,
 } from '../components/ui'
 import { api } from '../lib/api'
@@ -131,17 +132,17 @@ export function CasesPage() {
     <>
       <PageHeader
         title="Exception cases"
-        description="Every finding that needs a human decision. Take a case, investigate the evidence, propose a resolution, and an approver signs it off."
+        description="Every finding that needs a human decision. Take a case, check the evidence and propose a resolution. A second person approves it."
       />
       <Card bodyClassName="p-0">
-        <div className="px-4 pt-2">
+        <div className="px-4 pt-1">
           <Tabs
             value={viewKey}
             onChange={(v) => setF({ view: v })}
             tabs={(Object.keys(VIEWS) as View[]).map((v) => ({ value: v, label: VIEWS[v].label, count: counts?.[v] }))}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <Toolbar>
           <SearchInput value={search} onChange={setSearch} placeholder="Search title, counterparty or FF-000123" />
           <Select
             label="Source"
@@ -166,7 +167,7 @@ export function CasesPage() {
             ]}
           />
           {isFetching && <span className="text-xs text-ink-3">Updating...</span>}
-        </div>
+        </Toolbar>
         {error ? (
           <div className="p-4"><ErrorState error={error} /></div>
         ) : (

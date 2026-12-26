@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { BarList, ChartCard, ColumnChart } from '../components/charts'
-import { Badge, Card, DataTable, EmptyState, ErrorState, KeyValue, PageHeader, RowLink, SeverityBadge, Skeleton, StatTile, StatusBadge } from '../components/ui'
+import { Badge, Card, DataTable, EmptyState, ErrorState, KeyValue, PageHeader, RowLink, SeverityBadge, Skeleton, StatTile, StatusBadge, Tiles } from '../components/ui'
 import { api } from '../lib/api'
 import { date, money, month, num, reconLabel, titleCase } from '../lib/format'
 import type { CaseStatus, Severity } from '../lib/types'
@@ -37,14 +37,14 @@ export function VendorDetailPage() {
   const aging = BUCKETS.map((b) => v.aging.find((a) => a.bucket === b) ?? { bucket: b, count: 0, amount: 0 })
   return (
     <>
-      <Link to="/vendors" className="mb-4 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink"><ArrowLeft className="size-4" /> Vendors</Link>
-      <PageHeader eyebrow={<span className="tabular">{v.vendor_id} · ERP ledger (synthetic)</span>} title={v.vendor_name} description={<span className="flex gap-2 pt-1"><Badge>{v.vendor_category}</Badge><Badge>{v.country}</Badge><Badge>{v.currency}</Badge></span>} />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <Link to="/vendors" className="mb-5 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink"><ArrowLeft className="size-4" /> Vendors</Link>
+      <PageHeader title={v.vendor_name} meta={<span className="tabular">{v.vendor_id} · {v.vendor_category} · {v.country} · Pays in {v.currency} · ERP ledger, synthetic data</span>} />
+      <Tiles className="grid-cols-2 lg:grid-cols-4">
         <StatTile label="Total spend" value={money(v.spend_inr, 'INR', { compact: true })} hint={`${num(v.invoice_count)} invoices`} />
         <StatTile label="Outstanding payable" value={money(v.outstanding_inr, 'INR', { compact: true })} />
         <StatTile label="Reconciliation exceptions" value={num(v.exception_count)} tone={v.exception_count ? 'warning' : 'default'} />
         <StatTile label="Open cases" value={num(v.open_cases.length)} tone={v.open_cases.length ? 'critical' : 'default'} />
-      </div>
+      </Tiles>
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartCard
           className="xl:col-span-2"
@@ -52,7 +52,7 @@ export function VendorDetailPage() {
           chart={<ColumnChart data={v.monthly_spend} xKey="month" series={[{ key: 'amount', label: 'Invoiced', color: 'var(--color-series-1)' }]} formatValue={(x) => money(x, 'INR', { compact: true })} formatAxis={(x) => money(x, 'INR', { compact: true })} formatLabel={month} />}
           table={{ headers: ['Month', 'Invoiced (INR)'], rows: v.monthly_spend.map((m) => [month(m.month), money(m.amount, 'INR')]) }}
         />
-        <Card title="Payables aging" subtitle="Outstanding amount by days past due">
+        <Card title="Payables aging" subtitle="Outstanding amount by days past due, INR">
           <BarList items={aging.map((a) => ({ label: a.bucket === 'Current' ? 'Not yet due' : `${a.bucket} days`, value: a.amount, sub: `${num(a.count)} invoices` }))} formatValue={(x) => money(x, 'INR', { compact: true })} />
         </Card>
       </div>

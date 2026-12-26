@@ -1,5 +1,4 @@
 import { cn } from '../lib/cn'
-import { BarChart3, Table2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Card } from './ui'
@@ -31,16 +30,15 @@ export function ChartCard({
       title={title}
       subtitle={subtitle}
       actions={
-        <div className="flex rounded-lg border border-line p-0.5">
+        <div className="flex shrink-0 rounded-md border border-line p-0.5 text-xs">
           {(['chart', 'table'] as const).map((v) => (
             <button
               key={v}
               onClick={() => setView(v)}
               aria-pressed={view === v}
-              aria-label={v === 'chart' ? 'Show chart' : 'Show table'}
-              className={cn('rounded-md p-1 text-ink-3', view === v && 'bg-surface-2 text-ink')}
+              className={cn('rounded px-2 py-0.5 text-ink-3 hover:text-ink', view === v && 'bg-surface-2 font-medium text-ink')}
             >
-              {v === 'chart' ? <BarChart3 className="size-3.5" /> : <Table2 className="size-3.5" />}
+              {v === 'chart' ? 'Chart' : 'Table'}
             </button>
           ))}
         </div>
@@ -52,7 +50,7 @@ export function ChartCard({
         <div className="max-h-72 overflow-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-line text-xs text-ink-3">
+              <tr className="border-b border-line text-[0.8125rem] text-ink-3">
                 {table.headers.map((h, i) => (
                   <th key={h} className={cn('py-1.5 font-medium', i === 0 ? 'text-left' : 'text-right')}>
                     {h}
@@ -64,7 +62,7 @@ export function ChartCard({
               {table.rows.map((r, i) => (
                 <tr key={i} className="border-b border-line last:border-0">
                   {r.map((c, j) => (
-                    <td key={j} className={cn('tabular py-1.5', j === 0 ? 'text-left' : 'text-right')}>
+                    <td key={j} className={cn('tabular py-2', j === 0 ? 'text-left' : 'text-right')}>
                       {c}
                     </td>
                   ))}
@@ -95,7 +93,7 @@ function ChartTooltip({
 }) {
   if (!active || !payload?.length) return null
   return (
-    <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-lg">
+    <div className="rounded-md border border-line bg-surface px-3 py-2 text-xs shadow-lg">
       <div className="mb-1 font-medium text-ink">{formatLabel ? formatLabel(label ?? '') : label}</div>
       {series.map((s) => {
         const p = payload.find((x) => x.dataKey === s.key)
@@ -179,8 +177,8 @@ export function ColumnChart<T extends Record<string, any>>({
                 fill={s.color}
                 stroke="var(--color-surface)"
                 strokeWidth={stacked ? 1 : 0}
-                radius={!stacked || i === series.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
-                maxBarSize={28}
+                radius={!stacked || i === series.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0]}
+                maxBarSize={30}
                 isAnimationActive={false}
               />
             ))}
@@ -205,7 +203,7 @@ export function BarList({
 }) {
   const max = Math.max(1, ...items.map((i) => i.value))
   return (
-    <ul className="space-y-2.5">
+    <ul className="space-y-3">
       {items.map((item) => {
         const content = (
           <>
@@ -213,11 +211,11 @@ export function BarList({
               <span className="truncate text-ink" title={item.label}>
                 {item.label}
               </span>
-              <span className="tabular shrink-0 text-ink-2">{formatValue(item.value)}</span>
+              <span className="tabular shrink-0 font-medium text-ink">{formatValue(item.value)}</span>
             </div>
-            <div className="h-1.5 rounded-full bg-surface-2">
+            <div className="h-1.5 rounded-sm bg-surface-2">
               <div
-                className="h-1.5 rounded-full"
+                className="h-1.5 rounded-sm"
                 style={{ width: `${Math.max(1.5, (item.value / max) * 100)}%`, background: color }}
               />
             </div>
@@ -227,7 +225,7 @@ export function BarList({
         return (
           <li key={item.key ?? item.label}>
             {onSelect && item.key ? (
-              <button className="block w-full rounded-md text-left hover:opacity-80" onClick={() => onSelect(item.key!)}>
+              <button className="-mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left transition-colors hover:bg-surface-2" onClick={() => onSelect(item.key!)}>
                 {content}
               </button>
             ) : (

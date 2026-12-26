@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { X } from 'lucide-react'
 import { SearchInput } from '../components/filters'
-import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RowLink } from '../components/ui'
+import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RowLink, Toolbar } from '../components/ui'
 import { cn } from '../lib/cn'
 import { api } from '../lib/api'
 import { date, money, num, reconLabel } from '../lib/format'
@@ -49,11 +50,12 @@ export function ReconciliationPage() {
   return (
     <>
       <PageHeader
-        eyebrow="ERP ledger - synthetic"
         title="Three-way reconciliation"
-        description="Each vendor invoice is matched to its payment and the bank debit, and given exactly one status by strict priority. Exceptions open cases automatically."
+        meta="ERP ledger, synthetic data"
+        description="Each vendor invoice is matched to its payment and bank debit, then given one status by strict priority. Every exception opens a case."
       />
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+      <div className="mb-6 overflow-hidden rounded-lg border border-line bg-surface">
+      <div className="-mr-px -mb-px grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7">
         {summary?.map((s) => (
           <button
             key={s.status}
@@ -61,21 +63,30 @@ export function ReconciliationPage() {
             aria-pressed={f.status === s.status}
             title={`${s.status}: ${STATUS_HELP[s.status]}`}
             className={cn(
-              'rounded-xl border bg-surface p-3 text-left shadow-xs transition-colors hover:border-line-strong',
-              f.status === s.status ? 'border-accent ring-2 ring-accent/20' : 'border-line',
+              'border-r border-b border-line px-4 py-3 text-left transition-colors',
+              f.status === s.status ? 'bg-surface-2 shadow-[inset_0_-2px_0_var(--color-ink)]' : 'hover:bg-surface-2',
             )}
           >
-            <div className="truncate text-xs font-medium text-ink-3">{reconLabel(s.status)}</div>
-            <div className="tabular mt-1 text-xl font-semibold text-ink">{num(s.count)}</div>
-            <div className="tabular text-xs text-ink-3">{((100 * s.count) / Math.max(1, total)).toFixed(1)}% · {money(s.amount_inr, 'INR', { compact: true })}</div>
+            <div className="truncate text-[0.8125rem] text-ink-2">{reconLabel(s.status)}</div>
+            <div className="mt-1.5 text-xl font-semibold leading-none text-ink">{num(s.count)}</div>
+            <div className="tabular mt-1.5 text-xs text-ink-3">{((100 * s.count) / Math.max(1, total)).toFixed(1)}% · {money(s.amount_inr, 'INR', { compact: true })}</div>
           </button>
         ))}
       </div>
+      </div>
       <Card bodyClassName="p-0">
-        <div className="flex items-center gap-2 px-4 py-3">
+        <Toolbar>
           <SearchInput value={search} onChange={setSearch} placeholder="Search invoice, payment or vendor" />
-          {f.status && <Badge tone="accent">{reconLabel(f.status)} <button aria-label="Clear status filter" onClick={() => setF({ status: '' })}>×</button></Badge>}
-        </div>
+          {f.status && (
+            <button
+              onClick={() => setF({ status: '' })}
+              aria-label={`Clear status filter ${reconLabel(f.status)}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-2.5 text-[0.8125rem] text-ink hover:bg-surface"
+            >
+              {reconLabel(f.status)} <X className="size-3.5 text-ink-3" aria-hidden />
+            </button>
+          )}
+        </Toolbar>
         {error ? <div className="p-4"><ErrorState error={error} /></div> : (
           <>
             <DataTable<Row>

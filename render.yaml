@@ -1,0 +1,12 @@
+# Render Blueprint: the public FinFlow demo on the free plan.
+# In Render, choose New > Blueprint and connect this repository.
+# The database is inside the image, so there is nothing else to create or fill in.
+services:
+  - type: web
+    name: finflow
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./deploy/render/Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass

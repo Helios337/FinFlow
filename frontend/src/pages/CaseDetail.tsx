@@ -113,19 +113,21 @@ export function CaseDetailPage() {
 
   return (
     <>
-      <Link to={`/cases${state?.filters ?? ''}`} className="mb-4 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink">
-        <ArrowLeft className="size-4" /> Back to cases
+      <Link to={`/cases${state?.filters ?? ''}`} className="mb-5 inline-flex items-center gap-1 text-sm text-ink-3 hover:text-ink">
+        <ArrowLeft className="size-4" aria-hidden /> Back to cases
       </Link>
       <PageHeader
-        eyebrow={<span className="tabular">{c.case_number} · {c.category}</span>}
         title={c.title}
+        meta={<span className="tabular">{c.case_number} · {c.category}</span>}
         description={
-          <span className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
             <SeverityBadge severity={c.severity} />
             <StatusBadge status={c.status} />
             <SourceBadge source={c.source} />
             {c.overdue && (
-              <Badge tone="critical"><AlarmClock className="size-3" /> Overdue</Badge>
+              <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-critical-ink">
+                <AlarmClock className="size-3.5" aria-hidden /> Overdue
+              </span>
             )}
           </span>
         }
@@ -135,27 +137,27 @@ export function CaseDetailPage() {
         <div
           role="status"
           className={cn(
-            'mb-4 flex items-center justify-between rounded-lg border px-4 py-2.5 text-sm',
+            'mb-5 flex items-center justify-between gap-4 rounded-lg border px-4 py-2.5 text-sm',
             banner.tone === 'ok' ? 'border-good/30 bg-good-soft text-good-ink' : 'border-critical/30 bg-critical-soft text-critical-ink',
           )}
         >
           {banner.text}
-          <button onClick={() => setBanner(null)} className="text-xs underline">Dismiss</button>
+          <button onClick={() => setBanner(null)} className="shrink-0 text-xs font-medium underline underline-offset-2">Dismiss</button>
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]">
         <div className="min-w-0 space-y-6">
           <Card title="Finding">
-            <p className="text-sm leading-relaxed text-ink">{c.description}</p>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <p className="max-w-3xl text-[0.9375rem] leading-relaxed text-ink">{c.description}</p>
+            <div className="mt-5 grid grid-cols-1 gap-x-10 gap-y-3 border-t border-line pt-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
               <Mini label="Amount at stake" value={money(c.amount, c.currency ?? 'USD')} />
               <Mini label="Counterparty" value={c.entity_name ?? '-'} />
               <Mini label="Source reference" value={<span className="tabular break-all">{c.source_ref}</span>} />
             </div>
           </Card>
           <Evidence c={c} />
-          <Card title="Activity" subtitle="Immutable audit trail of every action on this case">
+          <Card title="Activity" subtitle="Audit trail of every action on this case. Entries cannot be edited.">
             <Timeline events={c.events} users={users} meta={meta} />
             <CommentBox onSubmit={(b) => comment.mutate(b)} loading={comment.isPending} />
           </Card>
@@ -195,7 +197,7 @@ export function CaseDetailPage() {
               </div>
             )}
             {c.status === 'pending_approval' && c.resolution_code && (
-              <div className="mt-4 rounded-lg border border-line bg-surface-2/60 p-3 text-sm">
+              <div className="mt-4 border-l-2 border-warning-ink/60 pl-3 text-sm">
                 <div className="text-xs font-medium text-ink-3">Proposed by {c.proposed_by_name}</div>
                 <div className="mt-1 font-medium text-ink">{meta.resolution_codes[c.resolution_code]}</div>
                 <div className="mt-1 text-ink-2">{c.resolution_note}</div>
@@ -205,7 +207,7 @@ export function CaseDetailPage() {
 
           <Card title="Assignment">
             <div className="flex items-center gap-2 text-sm">
-              <UserRound className="size-4 text-ink-3" />
+              <UserRound className="size-4 text-ink-3" aria-hidden />
               <span className={c.assignee_name ? 'text-ink' : 'text-ink-3'}>{c.assignee_name ?? 'Unassigned'}</span>
             </div>
             {!closed && (
@@ -271,9 +273,9 @@ export function CaseDetailPage() {
 
 function Mini({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-lg bg-surface-2/70 px-3 py-2">
-      <div className="text-xs text-ink-3">{label}</div>
-      <div className="tabular mt-0.5 break-words text-sm font-medium text-ink">{value}</div>
+    <div className="min-w-0">
+      <div className="text-[0.8125rem] text-ink-3">{label}</div>
+      <div className="tabular mt-0.5 break-words text-[0.9375rem] font-medium text-ink">{value}</div>
     </div>
   )
 }
@@ -341,7 +343,7 @@ function Timeline({ events, users, meta }: { events: CaseEvent[]; users: User[];
                 <span className="ml-2 text-xs text-ink-3" title={dateTime(e.created_at)}>{relative(e.created_at)}</span>
                 {e.actor_role && <span className="ml-1.5 text-xs text-ink-3">· {titleCase(e.actor_role)}</span>}
               </div>
-              {e.comment && e.event_type !== 'created' && <div className="mt-1.5 whitespace-pre-wrap rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-sm text-ink">{e.comment}</div>}
+              {e.comment && e.event_type !== 'created' && <div className="mt-1.5 whitespace-pre-wrap rounded-md bg-surface-2 px-3 py-2 text-sm text-ink">{e.comment}</div>}
             </div>
           </li>
         )
@@ -360,7 +362,7 @@ function Evidence({ c }: { c: CaseDetail }) {
       <Card
         title="Evidence: payments in this finding"
         subtitle="City of Chicago Payments open dataset"
-        actions={<Link to={`/spend/vendors/${encodeURIComponent(f.vendor_key)}`} className="text-xs font-medium text-accent-ink hover:underline">Vendor profile →</Link>}
+        actions={<Link to={`/spend/vendors/${encodeURIComponent(f.vendor_key)}`} className="shrink-0 text-[0.8125rem] font-medium text-accent-ink hover:underline">Vendor profile</Link>}
         bodyClassName="p-0"
       >
         <DataTable<PublicPayment>
@@ -382,7 +384,7 @@ function Evidence({ c }: { c: CaseDetail }) {
     return (
       <Card
         title={`Evidence: invoice ${inv.invoice_id}`}
-        actions={inv.vendor_id && <Link to={`/vendors/${inv.vendor_id}`} className="text-xs font-medium text-accent-ink hover:underline">Vendor 360 →</Link>}
+        actions={inv.vendor_id && <Link to={`/vendors/${inv.vendor_id}`} className="shrink-0 text-[0.8125rem] font-medium text-accent-ink hover:underline">Vendor profile</Link>}
       >
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <KeyValue
@@ -407,7 +409,7 @@ function Evidence({ c }: { c: CaseDetail }) {
             />
           )}
         </div>
-        <div className="mt-5 text-xs font-medium text-ink-3">Payments against this invoice</div>
+        <h3 className="mt-6 text-[0.8125rem] font-medium text-ink-2">Payments against this invoice</h3>
         {ctx.payments?.length ? (
           <table className="mt-2 w-full text-sm">
             <tbody>

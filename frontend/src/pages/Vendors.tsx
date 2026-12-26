@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { SearchInput } from '../components/filters'
-import { Badge, Card, DataTable, ErrorState, PageHeader, Pagination, RowLink } from '../components/ui'
+import { Card, DataTable, ErrorState, PageHeader, Pagination, RowLink, Toolbar } from '../components/ui'
 import { api } from '../lib/api'
 import { money, num } from '../lib/format'
 import { useDebouncedSearch, useUrlState } from '../lib/hooks'
@@ -30,9 +30,9 @@ export function VendorsPage() {
   })
   return (
     <>
-      <PageHeader eyebrow="ERP ledger - synthetic" title="Vendors" description="Vendor master with spend, outstanding payables and reconciliation exceptions. Open a vendor for its 360 view." />
+      <PageHeader title="Vendors" meta="ERP ledger, synthetic data" description="Vendor master with spend, outstanding payables and reconciliation exceptions. Open a vendor to see its full profile." />
       <Card bodyClassName="p-0">
-        <div className="px-4 py-3"><SearchInput value={search} onChange={setSearch} placeholder="Search vendor, ID or country" /></div>
+        <Toolbar><SearchInput value={search} onChange={setSearch} placeholder="Search vendor, ID or country" /></Toolbar>
         {error ? <div className="p-4"><ErrorState error={error} /></div> : (
           <>
             <DataTable<VendorRow>
@@ -44,7 +44,7 @@ export function VendorsPage() {
               onSort={(sort) => setF({ sort })}
               columns={[
                 { key: 'name', header: 'Vendor', sortKey: 'vendor_name', cell: (v) => <div><RowLink to={`/vendors/${v.vendor_id}`} className="font-medium text-ink">{v.vendor_name}</RowLink><div className="tabular text-xs text-ink-3">{v.vendor_id}</div></div> },
-                { key: 'cat', header: 'Category', cell: (v) => <Badge>{v.vendor_category}</Badge> },
+                { key: 'cat', header: 'Category', cell: (v) => <span className="text-ink-2">{v.vendor_category}</span> },
                 { key: 'country', header: 'Country', cell: (v) => <span className="text-ink-2">{v.country}</span> },
                 { key: 'terms', header: 'Terms', align: 'right', cell: (v) => `${v.payment_terms_days} d` },
                 { key: 'inv', header: 'Invoices', align: 'right', cell: (v) => num(v.invoice_count) },
