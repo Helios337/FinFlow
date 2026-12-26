@@ -131,6 +131,8 @@ export function AnalyzePage({ replaces = true }: { replaces?: boolean }) {
   }
   const error = fileError || analyze.error?.message
   const several = check.tables.length > 1
+  // With several tables, each part of the message starts with the label of its table.
+  const wrong = (t: Table) => !!error && (!several || error.split('\n\n').some((part) => part.startsWith(`${t.label}\n`)))
 
   return (
     <>
@@ -138,6 +140,7 @@ export function AnalyzePage({ replaces = true }: { replaces?: boolean }) {
       <div className="mb-6">
         <Tabs
           value={key}
+          disabled={analyze.isPending}
           onChange={(v) => {
             clearErrors()
             setF({ check: v })
@@ -160,13 +163,13 @@ export function AnalyzePage({ replaces = true }: { replaces?: boolean }) {
                 table={t}
                 rows={several ? 6 : 12}
                 value={textOf(t)}
-                invalid={!!error}
+                invalid={wrong(t)}
                 busy={analyze.isPending}
                 onChange={(text) => {
                   setTexts((all) => ({ ...all, [`${key}.${t.field}`]: text }))
                   clearErrors()
                 }}
-                onFileError={() => setFileError(`The file for ${t.label.toLowerCase()} could not be read. Try again, or paste its contents.`)}
+                onFileError={() => setFileError(`${several ? `${t.label}\n` : ''}The file for ${t.label.toLowerCase()} could not be read. Try again, or paste its contents.`)}
               />
             ))}
           </div>
@@ -257,6 +260,7 @@ function TableInput({ table: t, rows, value, invalid, busy, onChange, onFileErro
         id={t.field}
         rows={rows}
         value={value}
+        readOnly={busy}
         onChange={(e) => onChange(e.target.value)}
         placeholder={t.placeholder}
         spellCheck={false}

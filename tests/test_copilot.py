@@ -103,6 +103,17 @@ def test_the_last_call_must_answer(model):
     ]
 
 
+def test_a_note_before_the_last_query_is_no_answer(model):
+    model.script += [call(COUNT, content="Let me check.")] * copilot.MAX_MODEL_CALLS
+    answer = ask("Top vendors by spend")
+    assert (answer["mode"], answer["rows"]) == ("rule_based", [{"built_in": 1}])
+
+
+def test_the_table_flag_may_be_text(model):
+    model.script += [call(COUNT, show="true"), say("3."), call(COUNT, show="false"), say("3.")]
+    assert [ask()["rows"], ask()["rows"]] == [[{"n": 3}], []]
+
+
 @pytest.mark.parametrize("reply", [402, say(""), say(None)])
 def test_a_failing_model_falls_back_without_telling_why(model, reply):
     model.script.append(reply)

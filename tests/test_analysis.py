@@ -147,3 +147,15 @@ def test_ledger_mistakes_that_would_flag_every_invoice_are_refused():
     assert 'currency "dollar" is not a code like USD' in ledger_error(
         payments="invoice_id,amount,bank_reference,currency\nI1,100,R1,dollar"
     )
+
+
+def test_bank_amounts_in_different_currencies_are_not_added():
+    frames = ledger(
+        payments="invoice_id,amount,bank_reference,currency\nI1,100,R1,USD\nI1,9,R1,GBP\n",
+        bank_transactions="reference,amount,currency\nR1,-5,EUR\nR1,-60,USD\nR1,-40,USD\n",
+    )
+    evidence = analysis._evidence(frames["payments"], frames["bank_transactions"])
+    assert [(p["bank_amount"], p["bank_currency"]) for p in evidence["I1"]] == [
+        (100, "USD"),
+        (5, "EUR"),
+    ]

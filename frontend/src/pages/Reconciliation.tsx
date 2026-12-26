@@ -78,7 +78,7 @@ export function ReconciliationPage() {
         <Toolbar>
           <SearchInput value={search} onChange={setSearch} placeholder="Search invoice, payment or vendor" />
           {f.status && <ActiveFilter label={reconLabel(f.status)} onClear={() => setF({ status: '' })} />}
-          {f.vendor && <ActiveFilter label={data?.items[0]?.vendor_name ?? f.vendor} onClear={() => setF({ vendor: '' })} />}
+          {f.vendor && <ActiveFilter label={data?.items.find((r) => r.vendor_key === f.vendor)?.vendor_name ?? f.vendor} onClear={() => setF({ vendor: '' })} />}
         </Toolbar>
         {error ? <div className="p-4"><ErrorState error={error} /></div> : (
           <>

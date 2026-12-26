@@ -175,6 +175,17 @@ def _ro(sql: str) -> list[dict]:
 
 def _stub_answer(question: str) -> dict:
     q = question.lower()
+    if "duplicate" in q and "invoice" in q:
+        rows = _ro(
+            "SELECT vendor_name, invoice_id, invoice_date, currency, total_amount "
+            "FROM reconciled_invoices WHERE status = 'DUPLICATE' "
+            "ORDER BY vendor_name, total_amount, invoice_date, invoice_id LIMIT 200"
+        )
+        return {
+            "sql": "<rule-based>",
+            "rows": rows,
+            "explanation": "Up to 200 invoices with the same vendor and amount as another within 5 days.",
+        }
     if "invoice" in q or "reconcil" in q:
         rows = _ro(
             "SELECT status, currency, COUNT(*) AS invoices, SUM(total_amount) AS total_amount "
@@ -322,6 +333,8 @@ async def _ask_model(provider, question: str, history: list[dict]) -> dict:
                     if show:
                         rows = found
                 messages.append({"role": "tool", "tool_call_id": tool_call["id"], "content": reply})
+        else:
+            raise ValueError("The model asked for another query instead of answering")
     if not answer:
         raise ValueError("The model returned no answer")
     return _answer(question, ";\n\n".join(queries) or None, rows, answer, "llm")
@@ -332,7 +345,9 @@ def _run_tool(arguments: str) -> tuple[str | None, list[dict] | None, bool, str]
     user, and the reply for the model."""
     try:
         given = json.loads(arguments)
-        sql, show = str(given["sql"]).strip().rstrip(";").strip(), given.get("show_table") is True
+        sql = str(given["sql"]).strip().rstrip(";").strip()
+        # Some models write the flag as text.
+        show = str(given.get("show_table")).lower() == "true"
     except (ValueError, KeyError, TypeError):
         return None, None, False, 'Error: call run_sql with {"sql": "SELECT ..."}.'
     ok, problem = validate_sql(sql)

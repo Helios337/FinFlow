@@ -209,14 +209,18 @@ def run(payments: pd.DataFrame, workspace: str | None) -> tuple[str, int]:
 
 def _evidence(payments: pd.DataFrame, bank: pd.DataFrame) -> dict[str, list[dict]]:
     """The payments of each invoice, with what the bank paid out for their reference."""
-    debits = bank[bank["amount"] < 0].groupby("reference")
-    paid_out = (-debits["amount"].sum()).round(2).to_dict()
-    currency = debits["currency"].first().to_dict()
-    payee = debits["counterparty"].first().dropna().to_dict()
+    debits = bank[bank["amount"] < 0]
+    paid_out: dict[str, dict[str, float]] = {}
+    totals = (-debits.groupby(["reference", "currency"], sort=False)["amount"].sum()).round(2)
+    for (reference, currency), amount in totals.items():
+        paid_out.setdefault(reference, {})[currency] = amount
+    payee = debits.groupby("reference")["counterparty"].first().dropna().to_dict()
     evidence: dict[str, list[dict]] = {}
     for p in payments.astype(object).where(payments.notna(), None).to_dict("records"):
-        p["bank_amount"] = paid_out.get(p["bank_reference"])
-        p["bank_currency"] = currency.get(p["bank_reference"])
+        amounts = paid_out.get(p["bank_reference"], {})
+        # Different currencies cannot be added: show the payment's own if the bank has it.
+        currency = p["currency"] if p["currency"] in amounts else next(iter(amounts), None)
+        p["bank_amount"], p["bank_currency"] = amounts.get(currency), currency
         p["bank_counterparty"] = payee.get(p["bank_reference"])
         evidence.setdefault(p.pop("invoice_id"), []).append(p)
     return evidence

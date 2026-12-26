@@ -8,6 +8,7 @@ import { SessionProvider } from '../lib/session'
 const USERS = [{ id: 1, full_name: 'Priya Raman', email: '', role: 'analyst' }]
 let payments: number
 let refusal: string | null
+let reply: Promise<void>
 let sent: unknown[]
 
 beforeEach(() => {
@@ -15,15 +16,17 @@ beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false })
   payments = 0
   refusal = null
+  reply = Promise.resolve()
   sent = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (init.method === 'POST') {
       sent.push(JSON.parse(init.body as string))
+      await reply
       if (refusal) return new Response(JSON.stringify({ detail: refusal }), { status: 422 })
       payments = 2
     }
-    const reply = url === '/api/users' ? USERS : url === '/api/overview' ? { spend: { payments }, reconciliation: [] } : { mine: 0 }
-    return new Response(JSON.stringify(reply))
+    const body = url === '/api/users' ? USERS : url === '/api/overview' ? { spend: { payments }, reconciliation: [] } : { mine: 0 }
+    return new Response(JSON.stringify(body))
   })
 })
 afterEach(() => {
@@ -101,4 +104,30 @@ it('asks for all three lists before it reconciles, and keeps them when the tab c
   fireEvent.click(screen.getByRole('tab', { name: 'Reconcile invoices' }))
   fireEvent.click(button())
   await waitFor(() => expect(sent).toEqual([{ invoices: 'i', payments: 'p', bank_transactions: 'b' }]))
+})
+
+it('keeps the text and the tab as they are while it analyzes', async () => {
+  let finish = () => {}
+  reply = new Promise((resolve) => (finish = resolve))
+  await open('/')
+  fireEvent.change(await box(), { target: { value: 'a' } })
+  fireEvent.click(button())
+  await waitFor(() => expect(button().disabled).toBe(true))
+  expect((await box()).readOnly).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('tab', { name: 'Reconcile invoices' }).disabled).toBe(true)
+  finish()
+  expect(await screen.findByText('The results')).toBeTruthy()
+  expect(sent).toEqual([{ data: 'a' }])
+})
+
+it('marks only the lists that have a mistake', async () => {
+  refusal = 'Payments\nRow 2: amount is empty.\n\nBank transactions\nPaste some bank transactions first.'
+  await open('/')
+  fireEvent.click(await screen.findByRole('tab', { name: 'Reconcile invoices' }))
+  const boxes = () => screen.getAllByRole<HTMLTextAreaElement>('textbox')
+  boxes().forEach((b) => fireEvent.change(b, { target: { value: 'x' } }))
+  fireEvent.click(button())
+  await screen.findByRole('alert')
+  expect(boxes().map((b) => b.getAttribute('aria-invalid'))).toEqual(['false', 'true', 'true'])
+  expect(boxes().map((b) => b.getAttribute('aria-describedby'))).toEqual([null, 'input-error', 'input-error'])
 })

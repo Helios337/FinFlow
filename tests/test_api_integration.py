@@ -245,6 +245,13 @@ def test_reconciling_shows_every_outcome_with_its_evidence(visitor):
     answer = browser.post("/api/ai/ask", json={"question": "How many invoices by status?"}).json()
     assert sum(row["invoices"] for row in answer["rows"]) == r.json()["invoices"]
 
+    question = {"question": "Which vendors have duplicate invoices?"}
+    answer = browser.post("/api/ai/ask", json=question).json()
+    twice = browser.get("/api/ledger/reconciliation", params={"status": "DUPLICATE"}).json()
+    assert {row["invoice_id"] for row in answer["rows"]} == {
+        i["invoice_id"] for i in twice["items"]
+    }
+
 
 def test_the_two_analyses_do_not_replace_each_other(visitor):
     browser, stranger = visitor(), visitor()
