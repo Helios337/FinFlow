@@ -133,6 +133,8 @@ def test_c3_po_tolerance_is_one_tenth_of_a_percent():
     invoices = pd.DataFrame(
         [
             ("within", "po1", "vendor", 1000.9, "2024-01-01"),
+            ("exact", "po1", "vendor", 1001.0, "2024-01-01"),
+            ("cent_over", "po1", "vendor", 1001.01, "2024-01-01"),
             ("over", "po1", "vendor", 1001.1, "2024-01-01"),
         ],
         columns=["invoice_id", "po_id", "vendor_id", "total_amount", "invoice_date"],
@@ -172,8 +174,58 @@ def test_c3_po_tolerance_is_one_tenth_of_a_percent():
     }
     report = run_controls(frames)
     c3 = report[report["rule_id"] == "C3"]
-    # The limit is 1001.0; exact-limit amounts are avoided because of float rounding.
-    assert list(c3["entity_id"]) == ["over"]
+    assert list(c3["entity_id"]) == ["cent_over", "over"]
+
+
+def test_c4_invoice_tolerance_is_one_tenth_of_a_percent():
+    import pandas as pd
+    from validation import run_controls
+
+    invoices = pd.DataFrame(
+        [("inv1", "po1", "vendor", 1000.0, "2024-01-01")],
+        columns=["invoice_id", "po_id", "vendor_id", "total_amount", "invoice_date"],
+    )
+    payments = pd.DataFrame(
+        [
+            ("exact", "inv1", 1001.0, "2024-01-02", "r1", "Approved"),
+            ("cent_over", "inv1", 1001.01, "2024-01-02", "r2", "Approved"),
+        ],
+        columns=[
+            "payment_id",
+            "invoice_id",
+            "amount",
+            "payment_date",
+            "bank_reference",
+            "approval_status",
+        ],
+    )
+    frames = {
+        "vendor_invoices": invoices,
+        "payments": payments,
+        "purchase_orders": pd.DataFrame({"po_id": ["po1"], "total_amount": [1000.0]}),
+        "vendors": pd.DataFrame(
+            {"vendor_id": ["vendor"], "vendor_name": ["Vendor"], "payment_terms_days": [30]}
+        ),
+        "bank_transactions": pd.DataFrame(
+            columns=["reference", "amount", "transaction_type", "transaction_id", "counterparty"]
+        ),
+        "inventory": pd.DataFrame(
+            columns=["warehouse_id", "product_id", "snapshot_date", "inventory_id", "quantity"]
+        ),
+        "inventory_movements": pd.DataFrame(
+            columns=[
+                "product_id",
+                "movement_date",
+                "quantity",
+                "movement_type",
+                "source_warehouse",
+                "destination_warehouse",
+            ]
+        ),
+    }
+    report = run_controls(frames)
+    c4 = report[report["rule_id"] == "C4"]
+    assert list(c4["entity_id"]) == ["cent_over"]
 
 
 def test_inventory_movement_signs_and_as_of_lookup():
