@@ -132,3 +132,38 @@ def test_the_provider_follows_the_key(monkeypatch):
     monkeypatch.setenv("OPENROUTER_MODEL", "")
     url, key, model_name = copilot._provider()
     assert (url, key) == ("https://openrouter.ai/api/v1", "b") and model_name
+
+
+def test_control_violation_counts_work_without_an_api_key_and_are_sorted(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(
+        copilot.ledger.db,
+        "fetch_all",
+        lambda sql: [
+            {"rule_id": "C1", "severity": "HIGH", "count": 2},
+            {"rule_id": "C1", "severity": "LOW", "count": 1},
+            {"rule_id": "C2", "severity": "HIGH", "count": 5},
+            {"rule_id": "C7", "severity": "MEDIUM", "count": 3},
+        ],
+    )
+
+    answer = ask("How many controls failed?")
+
+    assert answer["mode"] == "rule_based"
+    assert answer["explanation"] == "Financial control violations by control, highest first."
+    assert [(row["rule_id"], row["count"]) for row in answer["rows"][:3]] == [
+        ("C2", 5),
+        ("C1", 3),
+        ("C7", 3),
+    ]
+
+
+def test_filtered_control_questions_do_not_return_overall_counts(monkeypatch):
+    def unexpected_summary():
+        pytest.fail("Filtered question returned overall counts")
+
+    monkeypatch.setattr(copilot.ledger, "controls_summary", unexpected_summary)
+    answer = copilot._stub_answer("How many controls failed last month?")
+    assert answer["rows"] == []
+    assert "overall violation counts only" in answer["explanation"]

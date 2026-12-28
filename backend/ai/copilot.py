@@ -23,6 +23,7 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from .. import db
+from ..services import ledger
 
 log = logging.getLogger(__name__)
 
@@ -175,6 +176,23 @@ def _ro(sql: str) -> list[dict]:
 
 def _stub_answer(question: str) -> dict:
     q = question.lower()
+    if re.fullmatch(
+        r"(?:how many controls failed|how many control violations|"
+        r"(?:show(?: me)? |list )?(?:financial )?control violations)",
+        q.strip().rstrip("?!.").strip(),
+    ):
+        rows = sorted(ledger.controls_summary(), key=lambda row: row["count"], reverse=True)
+        return {
+            "sql": "<rule-based>",
+            "rows": rows,
+            "explanation": "Financial control violations by control, highest first.",
+        }
+    if "control" in q and ("fail" in q or "violation" in q):
+        return {
+            "sql": None,
+            "rows": [],
+            "explanation": "The built-in control answer supports overall violation counts only.",
+        }
     if "duplicate" in q and "invoice" in q:
         rows = _ro(
             "SELECT vendor_name, invoice_id, invoice_date, currency, total_amount "
@@ -245,7 +263,8 @@ def _stub_answer(question: str) -> dict:
         "rows": [],
         "explanation": "This question needs an AI model, and none is available right now. "
         "These work without one: 'vendors with the most duplicate payments', 'top vendors by spend', "
-        "'spend by department', 'invoices by status' and 'open cases by status'.",
+        "'spend by department', 'invoices by status', 'open cases by status' and "
+        "'How many controls failed?'.",
     }
 
 

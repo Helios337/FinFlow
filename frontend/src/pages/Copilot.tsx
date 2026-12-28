@@ -12,6 +12,7 @@ const SUGGESTIONS = [
   'Show spend by department',
   'How many invoices are there by status?',
   'How many open cases are there by status?',
+  'How many controls failed?',
 ]
 
 /** The last answers of the model, so it understands a follow-up like "and last year?". */
