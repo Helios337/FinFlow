@@ -206,7 +206,7 @@ A shorter delay is only a note on the invoice.
 | C7 | Wrong counterparty | Bank counterparty does not match the vendor name (fuzzy ratio below 0.6) |
 | C8 | Duplicate bank entry | Same reference, amount and transaction type |
 
-**Anomaly detection** is explainable: robust z-score (median and MAD) on bank transactions, IQR on invoice amounts, a vendor baseline, and an optional Isolation Forest layer.
+**Anomaly detection** is explainable: robust z-score (median and MAD) on bank transactions, IQR on invoice amounts, and a vendor baseline.
 Details are in [docs/business_rules.md](docs/business_rules.md) and [docs/data_dictionary.md](docs/data_dictionary.md).
 
 ## REST API

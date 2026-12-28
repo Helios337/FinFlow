@@ -37,7 +37,6 @@ Tolerance: `max(0.5% of invoice total, 0.01)`.
 - Z-score on bank debit magnitudes (> 3σ → unusual).
 - IQR on invoice amounts (outside 1.5×IQR).
 - Vendor baseline (invoice > vendor mean + 3σ).
-- Optional Isolation Forest for multivariate detection.
 
 ## FX
 All non-INR amounts converted to INR using `fx_rates` (daily, INR base) before
