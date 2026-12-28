@@ -1,4 +1,5 @@
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
@@ -25,35 +26,53 @@ def no_ai_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
+@contextmanager
+def require_ledger_files():
+    """Stop once on a missing input, without hiding other pipeline errors."""
+    try:
+        yield
+    except FileNotFoundError as exc:
+        if not exc.filename or Path(exc.filename).parent != C.RAW_DIR:
+            raise
+        pytest.exit(
+            f"Missing test data: {exc.filename}. Run `make pipeline` before pytest.",
+            returncode=pytest.ExitCode.TESTS_FAILED,
+        )
+
+
 @pytest.fixture(scope="session")
 def raw():
-    return {
-        k: pd.read_csv(C.RAW_DIR / f"{k}.csv")
-        for k in [
-            "vendor_invoices",
-            "payments",
-            "bank_transactions",
-            "inventory",
-            "customer_invoices",
-            "vendors",
-            "warehouses",
-        ]
-    }
+    with require_ledger_files():
+        return {
+            k: pd.read_csv(C.RAW_DIR / f"{k}.csv")
+            for k in [
+                "vendor_invoices",
+                "payments",
+                "bank_transactions",
+                "inventory",
+                "customer_invoices",
+                "vendors",
+                "warehouses",
+            ]
+        }
 
 
 @pytest.fixture(scope="session")
 def recon(raw):
-    rf = rload()
+    with require_ledger_files():
+        rf = rload()
     return reconcile(rf["invoices"], rf["payments"], rf["bank"], rf["vendors"])
 
 
 @pytest.fixture(scope="session")
 def controls(raw):
-    vf = vload()
+    with require_ledger_files():
+        vf = vload()
     return run_controls(vf)
 
 
 @pytest.fixture(scope="session")
 def anomalies(raw):
-    vf = vload()
+    with require_ledger_files():
+        vf = vload()
     return detect(vf)

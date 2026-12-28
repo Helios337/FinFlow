@@ -160,5 +160,6 @@ it('steps back when the last page has emptied itself', async () => {
   tick('Select all on this page')
   fireEvent.click(bar().getByRole('button', { name: 'Assign to me (2)' }))
   await waitFor(() => expect(router.state.location.search).toBe('?view=unassigned'))
-  expect(new URLSearchParams(sent('/cases').at(-1)!.query).get('page')).toBe('1')
+  // The page 1 request goes out on the render after the URL changes.
+  await waitFor(() => expect(new URLSearchParams(sent('/cases').at(-1)!.query).get('page')).toBe('1'))
 })
