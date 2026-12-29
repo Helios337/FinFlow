@@ -61,16 +61,26 @@ function Question({ text }: { text: string }) {
   )
 }
 
+let savedHistory: AIAnswer[] = []
+
 export function CopilotPage() {
-  const [history, setHistory] = useState<AIAnswer[]>([])
+  const [history, setHistory] = useState<AIAnswer[]>(() => savedHistory)
   const [question, setQuestion] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const questions = useQuery({ queryKey: ['ai-questions'], queryFn: () => api.get<AIQuestionsLeft>('/ai/questions') })
   const left = questions.data?.left ?? null
   const usedUp = left === 0
+  const updateHistory = (next: AIAnswer[] | ((prev: AIAnswer[]) => AIAnswer[])) => {
+    setHistory((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next
+      savedHistory = resolved
+      return resolved
+    })
+  }
+  
   const ask = useMutation({
     mutationFn: (q: string) => api.post<AIAnswer>('/ai/ask', { question: q, history: recentTurns(history) }),
-    onSuccess: (a) => setHistory((h) => [...h, a]),
+    onSuccess: (a) => updateHistory((h) => [...h, a]),
     onSettled: () => questions.refetch(),
   })
   useEffect(() => {
@@ -82,11 +92,19 @@ export function CopilotPage() {
     ask.mutate(q.trim())
     setQuestion('')
   }
+  
   return (
     <>
       <PageHeader
         title="AI copilot"
         description="Ask about the payments, invoices and cases you analyzed. It reads your data but cannot change it."
+        actions={
+          history.length > 0 && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => updateHistory([])} disabled={ask.isPending}>
+              Clear conversation
+            </Button>
+          )
+        }
       />
       <Card bodyClassName="p-0">
         <div className="min-h-[420px] space-y-7 p-5 sm:p-6">
