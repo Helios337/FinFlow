@@ -114,8 +114,10 @@ export function CopilotPage() {
                 <span className="grid size-7 shrink-0 place-items-center rounded-md bg-ink text-canvas"><Bot className="size-4" aria-hidden /></span>
                 <div className="min-w-0 flex-1 space-y-3">
                   <Badge tone={a.mode === 'llm' ? 'accent' : 'neutral'}>{a.mode === 'llm' ? 'AI answer' : 'Built-in answer'}</Badge>
-                  {a.error && <p className="text-xs text-ink-3">{a.error}</p>}
-                  {a.explanation && <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed text-ink">{a.explanation}</p>}
+                  {a.error && <p role="alert" className="text-xs text-ink-3">{a.error}</p>}
+                  {/* Only the newest answer is a live region, so it is announced once
+                      when it arrives; the result table below stays outside it. */}
+                  {a.explanation && <p role={i === history.length - 1 ? 'status' : undefined} className="max-w-3xl whitespace-pre-line text-sm leading-relaxed text-ink">{a.explanation}</p>}
                   {a.rows.length > 0 && <AnswerTable answer={a} />}
                   {a.mode === 'llm' && a.sql && (
                     <details className="text-xs text-ink-3">
@@ -128,8 +130,8 @@ export function CopilotPage() {
             </div>
           ))}
           {(ask.isPending || ask.error) && <Question text={ask.variables ?? ''} />}
-          {ask.isPending && <div role="status" className="flex items-center gap-3 text-sm text-ink-3"><Bot className="size-4 animate-pulse" aria-hidden /> Reading your data...</div>}
-          {ask.error && !usedUp && <p className="text-sm text-critical-ink">{(ask.error as Error).message}</p>}
+          {ask.isPending && <div role="status" className="flex items-center gap-3 text-sm text-ink-3"><Bot className="size-4 animate-pulse" aria-hidden /> Querying the database...</div>}
+          {ask.error && !usedUp && <p role="alert" className="text-sm text-critical-ink">{(ask.error as Error).message}</p>}
           {usedUp && !ask.isPending && (
             <p role="status" className="text-sm text-ink-2">You have used all {questions.data?.limit} of your questions. Your results stay available on the other pages.</p>
           )}

@@ -46,3 +46,33 @@ it('counts down the questions and closes the box after the last one', async () =
   expect(screen.getByText('The answer')).toBeTruthy()
   expect(screen.queryByRole('textbox')).toBeNull()
 })
+
+it('announces the newest answer once via a live region, outside the result table', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url === '/api/ai/questions') return new Response(JSON.stringify({ limit: 15, left: null }))
+    return new Response(JSON.stringify({
+      question: 'Top vendors?', sql: null, columns: ['vendor'], rows: [{ vendor: 'Acme' }],
+      explanation: 'Acme leads.', error: null, mode: 'llm',
+    }))
+  })
+  render(<QueryClientProvider client={new QueryClient()}><CopilotPage /></QueryClientProvider>)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Top vendors?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  const status = await screen.findByText('Acme leads.')
+  expect(status.getAttribute('role')).toBe('status')
+  // The table is readable on demand, not read out cell by cell as part of the announcement.
+  expect(status.contains(screen.getByRole('table'))).toBe(false)
+})
+
+it('announces a failed question as an alert', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url === '/api/ai/questions') return new Response(JSON.stringify({ limit: 15, left: null }))
+    return new Response(JSON.stringify({ detail: 'Provider unavailable' }), { status: 502 })
+  })
+  render(<QueryClientProvider client={new QueryClient()}><CopilotPage /></QueryClientProvider>)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Will this fail?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('Provider unavailable')
+})
