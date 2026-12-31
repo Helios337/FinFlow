@@ -92,9 +92,9 @@ def run_controls(frames):
     # C3 invoice <= PO amount (last matching PO wins, as in the original map)
     po_totals = po.drop_duplicates("po_id", keep="last").set_index("po_id")["total_amount"]
     po_amount = vi["po_id"].map(po_totals)
-    over_po = vi["po_id"].notna() & (
-        vi["total_amount"].astype(float) > po_amount.astype(float) * 1.001
-    )
+    po_cents = (po_amount.fillna(0).astype(float) * 100).round().astype("int64")
+    invoice_cents = (vi["total_amount"].astype(float) * 100).round().astype("int64")
+    over_po = po_amount.notna() & (invoice_cents * 1000 > po_cents * 1001)
     for invoice_id in vi.loc[over_po, "invoice_id"]:
         vio.append(
             _violation(
@@ -109,7 +109,9 @@ def run_controls(frames):
     # C4 payment <= invoice outstanding
     invoices = vi.drop_duplicates("invoice_id", keep="last").set_index("invoice_id")
     invoice_amount = pay["invoice_id"].map(invoices["total_amount"])
-    over_invoice = pay["amount"].astype(float) > invoice_amount.astype(float) * 1.001
+    invoice_cents = (invoice_amount.fillna(0).astype(float) * 100).round().astype("int64")
+    payment_cents = (pay["amount"].astype(float) * 100).round().astype("int64")
+    over_invoice = invoice_amount.notna() & (payment_cents * 1000 > invoice_cents * 1001)
     for payment_id in pay.loc[over_invoice, "payment_id"]:
         vio.append(
             _violation("C4", "payment", payment_id, "MEDIUM", "Payment exceeds invoice total.")
