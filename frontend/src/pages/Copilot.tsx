@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, CornerDownRight, Send, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, PageHeader, Textarea } from '../components/ui'
@@ -61,23 +61,30 @@ function Question({ text }: { text: string }) {
   )
 }
 
-let savedHistory: AIAnswer[] = []
+const conversationQueryKey = ['copilot-conversation'] as const
 
 export function CopilotPage() {
-  const [history, setHistory] = useState<AIAnswer[]>(() => savedHistory)
+  const queryClient = useQueryClient()
+  const conversation = useQuery({
+    queryKey: conversationQueryKey,
+    queryFn: async () => [] as AIAnswer[],
+    initialData: [],
+    staleTime: Infinity,
+  })
+  const history = conversation.data
   const [question, setQuestion] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const questions = useQuery({ queryKey: ['ai-questions'], queryFn: () => api.get<AIQuestionsLeft>('/ai/questions') })
   const left = questions.data?.left ?? null
   const usedUp = left === 0
   const updateHistory = (next: AIAnswer[] | ((prev: AIAnswer[]) => AIAnswer[])) => {
-    setHistory((prev) => {
+    queryClient.setQueryData<AIAnswer[]>(conversationQueryKey, (current) => {
+      const prev = current ?? []
       const resolved = typeof next === 'function' ? next(prev) : next
-      savedHistory = resolved
       return resolved
     })
   }
-  
+
   const ask = useMutation({
     mutationFn: (q: string) => api.post<AIAnswer>('/ai/ask', { question: q, history: recentTurns(history) }),
     onSuccess: (a) => updateHistory((h) => [...h, a]),
@@ -92,7 +99,7 @@ export function CopilotPage() {
     ask.mutate(q.trim())
     setQuestion('')
   }
-  
+
   return (
     <>
       <PageHeader
@@ -152,12 +159,20 @@ export function CopilotPage() {
           )}
           <div ref={end} />
         </div>
-        {!usedUp && <form className="flex items-end gap-2 border-t border-line p-4" onSubmit={(e) => { e.preventDefault(); submit(question) }}>
+        {!usedUp && <form className="flex items-end gap-2 border-t border-line p-4" onSubmit={(e) => {
+          e.preventDefault()
+          submit(question)
+        }}>
           <Textarea
             rows={1}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(question) } }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                submit(question)
+              }
+            }}
             placeholder="Ask about your data..."
             aria-label="Question"
             className="resize-none"
