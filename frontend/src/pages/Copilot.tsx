@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, CornerDownRight, Send, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, PageHeader, Textarea } from '../components/ui'
@@ -62,16 +62,33 @@ function Question({ text }: { text: string }) {
   )
 }
 
+const conversationQueryKey = ['copilot-conversation'] as const
+
 export function CopilotPage() {
-  const [history, setHistory] = useState<AIAnswer[]>([])
+  const queryClient = useQueryClient()
+  const conversation = useQuery({
+    queryKey: conversationQueryKey,
+    queryFn: async () => [] as AIAnswer[],
+    initialData: [],
+    staleTime: Infinity,
+  })
+  const history = conversation.data
   const [question, setQuestion] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const questions = useQuery({ queryKey: ['ai-questions'], queryFn: () => api.get<AIQuestionsLeft>('/ai/questions') })
   const left = questions.data?.left ?? null
   const usedUp = left === 0
+  const updateHistory = (next: AIAnswer[] | ((prev: AIAnswer[]) => AIAnswer[])) => {
+    queryClient.setQueryData<AIAnswer[]>(conversationQueryKey, (current) => {
+      const prev = current ?? []
+      const resolved = typeof next === 'function' ? next(prev) : next
+      return resolved
+    })
+  }
+
   const ask = useMutation({
     mutationFn: (q: string) => api.post<AIAnswer>('/ai/ask', { question: q, history: recentTurns(history) }),
-    onSuccess: (a) => setHistory((h) => [...h, a]),
+    onSuccess: (a) => updateHistory((h) => [...h, a]),
     onSettled: () => questions.refetch(),
   })
   useEffect(() => {
@@ -83,11 +100,19 @@ export function CopilotPage() {
     ask.mutate(q.trim())
     setQuestion('')
   }
+
   return (
     <>
       <PageHeader
         title="AI copilot"
         description="Ask about the payments, invoices and cases you analyzed. It reads your data but cannot change it."
+        actions={
+          history.length > 0 && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => updateHistory([])} disabled={ask.isPending}>
+              Clear conversation
+            </Button>
+          )
+        }
       />
       <Card bodyClassName="p-0">
         <div className="min-h-[420px] space-y-7 p-5 sm:p-6">
@@ -135,12 +160,20 @@ export function CopilotPage() {
           )}
           <div ref={end} />
         </div>
-        {!usedUp && <form className="flex items-end gap-2 border-t border-line p-4" onSubmit={(e) => { e.preventDefault(); submit(question) }}>
+        {!usedUp && <form className="flex items-end gap-2 border-t border-line p-4" onSubmit={(e) => {
+          e.preventDefault()
+          submit(question)
+        }}>
           <Textarea
             rows={1}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(question) } }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                submit(question)
+              }
+            }}
             placeholder="Ask about your data..."
             aria-label="Question"
             className="resize-none"
